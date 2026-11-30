@@ -32,7 +32,9 @@ export async function selectResearchHistoryWallets(db:PrismaClient,now:Date,limi
     SELECT w.id,w.address FROM "TrackedWallet" w
     LEFT JOIN "SystemSetting" h ON h.key='wallet.history.' || w.id
     LEFT JOIN "SystemSetting" a ON a.key='wallet.historyAttempt.' || w.id
+    LEFT JOIN "SystemSetting" i ON i.key='wallet.intelligence.' || w.id
     WHERE w.active=true AND w."researchReview" <> 'REJECTED'
+      AND COALESCE((i.value->'automation'->>'automated')::boolean, false) = false
       AND w."createdAt" <= ${now}
       AND (a.key IS NULL OR a."updatedAt" <= ${new Date(+now-HISTORY_RETRY_MS)})
       AND (h.key IS NULL OR h.value->>'capped' IS DISTINCT FROM 'false' OR h."updatedAt" <= ${new Date(+now-HISTORY_REFRESH_MS)})
