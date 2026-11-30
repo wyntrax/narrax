@@ -19,13 +19,15 @@ it('withholds dust-sized and legacy unknown-size results, with an explicit adjus
  expect(rankingReasons(sample,{...band,medianClosedPositionSol:'0.00003'},history,now,false,false,0).reasons).toEqual([]);
 });
 it('withholds stale, unknown-cap, fast-exit, linked and known-deployer samples from review-ready rank',()=>{
- const result=rankingReasons(sample,{...band,band:'UNKNOWN',fastCloseRate:.8},history,new Date(+now+2*86400000),true,true);
+ const result=rankingReasons(sample,{...band,band:'UNKNOWN',fastCloseRate:.8},history,new Date(+now+8*86400000),true,true);
  expect(result.reasons).toEqual(expect.arrayContaining(['PERFORMANCE_STALE','ACTIVITY_STALE','HISTORY_INCOMPLETE','SMALL_CAP_UNPROVEN','FAST_EXITS','LINKED_WALLETS','KNOWN_DEPLOYER']));
+ expect(rankingReasons({...sample,lastTradeAt:new Date(+now-3*86400000).toISOString()},band,history,now,false,false).reasons).toEqual([]);
 });
-it('ignores LOW-confidence timing mega-clusters while still flagging funding and stronger timing clusters',()=>{
+it('ignores LOW/MEDIUM-confidence timing mega-clusters while still flagging funding and HIGH-confidence timing clusters',()=>{
  expect(isLinkedCluster({clusterId:null,cluster:null})).toBe(false);
  expect(isLinkedCluster({clusterId:'c1',cluster:{label:'timing',confidence:'LOW'}})).toBe(false);
- expect(isLinkedCluster({clusterId:'c2',cluster:{label:'timing',confidence:'MEDIUM'}})).toBe(true);
+ expect(isLinkedCluster({clusterId:'c2',cluster:{label:'timing',confidence:'MEDIUM'}})).toBe(false);
+ expect(isLinkedCluster({clusterId:'c2h',cluster:{label:'timing',confidence:'HIGH'}})).toBe(true);
  expect(isLinkedCluster({clusterId:'c3',cluster:{label:'funding',confidence:'LOW'}})).toBe(true);
 });
 it('accepts deep live-sampled history (100+ ALL-band closes over 21+ days) while keeping historyComplete false',()=>{

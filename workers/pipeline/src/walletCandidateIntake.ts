@@ -41,7 +41,7 @@ const provenOverallMetrics = (perfValue: unknown, profile?: { score: number; med
 
 export const WALLET_INTAKE_KEY = 'wallet.evaluation.intake';
 /** `evictMaxScore` is a reversible capacity policy: stale provisional wallets below it can be released to make room for new candidates. History is kept and they can be reactivated. */
-export const WALLET_INTAKE_LIMITS = { capacity: 200, perCycle: 2, staleProvisionalMs: 7 * 86_400_000, automatedEvictMs: 24 * 3_600_000, evictMaxScore: 50, evictMaxHoldSeconds: 300, minMedianQuoteSol: 0.01 } as const;
+export const WALLET_INTAKE_LIMITS = { capacity: 200, perCycle: 2, automatedEvictPerCycle: 10, staleProvisionalMs: 7 * 86_400_000, automatedEvictMs: 24 * 3_600_000, evictMaxScore: 50, evictMaxHoldSeconds: 300, minMedianQuoteSol: 0.01 } as const;
 const SpendSummary = z.object({ matchedTokens: z.number().int().nonnegative(),
   medianMatchedQuoteSol: z.union([z.number().finite(), z.string().regex(/^\d+(\.\d+)?$/)]).nullable() }).optional();
 const Hold = z.object({ checkedAt: z.string().datetime(), tokenId: z.string(), mint: z.string(), stillHolding: z.boolean(),
@@ -145,7 +145,7 @@ async function evictStaleProvisional(tx: Prisma.TransactionClient, now: Date, ne
     const v = row.value as { automation?: { automated?: unknown } } | null;
     if (v?.automation?.automated === true) automatedIds.add(row.key.slice('wallet.intelligence.'.length));
   }
-  const evictIds = stalePool
+  const eligible = stalePool
     .filter(row => {
       // Confirmed automated/spray bots are always evictable after 24h, even if survivorship bias produced a small-cap streak.
       if (automatedIds.has(row.id)) return true;
@@ -161,9 +161,12 @@ async function evictStaleProvisional(tx: Prisma.TransactionClient, now: Date, ne
     .sort((a, b) =>
       Number(automatedIds.has(b.id)) - Number(automatedIds.has(a.id)) ||
       (a.profile?.score ?? -1) - (b.profile?.score ?? -1) ||
-      (a.profile?.medianHoldSeconds ?? -1) - (b.profile?.medianHoldSeconds ?? -1))
-    .slice(0, needed)
-    .map(row => row.id);
+      (a.profile?.medianHoldSeconds ?? -1) - (b.profile?.medianHoldSeconds ?? -1));
+  // Drain confirmed automated bots faster (up to automatedEvictPerCycle) so they cannot saturate capacity,
+  // while only evicting non-automated stale wallets up to the remaining `needed` slots.
+  const botEvicts = eligible.filter(row => automatedIds.has(row.id)).slice(0, Math.max(needed, WALLET_INTAKE_LIMITS.automatedEvictPerCycle));
+  const humanEvicts = eligible.filter(row => !automatedIds.has(row.id)).slice(0, Math.max(0, needed - botEvicts.length));
+  const evictIds = [...botEvicts, ...humanEvicts].map(row => row.id);
   if (!evictIds.length) return 0;
   return (await tx.trackedWallet.updateMany({ where: { id: { in: evictIds } }, data: { active: false } })).count;
 }

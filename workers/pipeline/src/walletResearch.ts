@@ -63,10 +63,10 @@ export async function walletQualifications(db: Db, wallets: { id: string; active
   return new Map(wallets.map(w => [w.id, { ...qualifyWallet(w.researchReview, w.active, byKey.get(`wallet.research.${w.id}`), byKey.get(`wallet.history.${w.id}`), now), sample: byKey.get(`wallet.research.${w.id}`) ?? null }]));
 }
 
-/** Weak timing-only links can transitively chain unrelated wallets into one mega-cluster; only stronger links collapse entities. */
+/** Weak/medium timing-only links can transitively chain unrelated wallets into one mega-cluster; only funding links or HIGH-confidence timing links collapse entities. */
 export function entityKeyForWallet(wallet: { id: string; clusterId: string | null; cluster?: { label: string | null; confidence: string } | null }): string {
   if (!wallet.clusterId) return `wallet:${wallet.id}`;
-  if (wallet.cluster?.label === 'timing' && wallet.cluster?.confidence === 'LOW') return `wallet:${wallet.id}`;
+  if (wallet.cluster?.label === 'timing' && wallet.cluster?.confidence !== 'HIGH') return `wallet:${wallet.id}`;
   return `cluster:${wallet.clusterId}`;
 }
 
@@ -78,11 +78,13 @@ async function evaluateFlowTrades(db: Pick<Prisma.TransactionClient, 'systemSett
   const wallets = [...new Map(trades.map(t => [t.wallet.id, t.wallet])).values()];
   const [qualifications, perfRows] = await Promise.all([
     walletQualifications(db, wallets, now),
-    db.systemSetting.findMany({ where: { key: { in: wallets.flatMap(w => [`wallet.performance.${w.id}`, `wallet.history.${w.id}`]) } } }),
+    db.systemSetting.findMany({ where: { key: { in: wallets.flatMap(w => [`wallet.performance.${w.id}`, `wallet.history.${w.id}`, `wallet.intelligence.${w.id}`]) } } }),
   ]);
   const byKey = new Map(perfRows.map(s => [s.key, s.value]));
   const flowEligible = new Set(wallets.filter(w => {
     if (!qualifications.get(w.id)?.eligible) return false;
+    const intel = byKey.get(`wallet.intelligence.${w.id}`) as { automation?: { automated?: unknown } } | undefined;
+    if (intel?.automation?.automated === true) return false;
     const perf = byKey.get(`wallet.performance.${w.id}`);
     return perf === undefined || parseFlowSuitability(perf, byKey.get(`wallet.history.${w.id}`), now).suitable;
   }).map(w => w.id));

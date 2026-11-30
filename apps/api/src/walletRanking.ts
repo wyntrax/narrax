@@ -21,7 +21,7 @@ export function rankingReasons(performance: WalletPerformance, band: WalletPerfo
   const { historyComplete, deepLiveSample } = walletHistoryCoverage(performance, history, now, band);
   if (!historyComplete && !deepLiveSample) reasons.push('HISTORY_INCOMPLETE');
   if (!isFreshTimestamp(performance.checkedAt,now,45*60_000)) reasons.push('PERFORMANCE_STALE');
-  if (!isFreshTimestamp(performance.lastTradeAt,now,86_400_000)) reasons.push('ACTIVITY_STALE');
+  if (!isFreshTimestamp(performance.lastTradeAt,now,7*86_400_000)) reasons.push('ACTIVITY_STALE');
   if (performance.capped) reasons.push('TRADE_LIMIT');
   const unmatchedLimit = scope.closedPositions >= 100 ? Math.floor(scope.closedPositions * 0.015) : 0;
   if (performance.invalidTrades || performance.unmatchedSells > unmatchedLimit) reasons.push('INCOMPLETE_COST_BASIS');
@@ -45,10 +45,10 @@ export function rankingReasons(performance: WalletPerformance, band: WalletPerfo
   return { historyComplete, reasons };
 }
 
-/** Weak timing-only links can transitively chain unrelated wallets into one mega-cluster; only stronger links mark LINKED_WALLETS. */
+/** Weak/medium timing-only links can transitively chain unrelated wallets into one mega-cluster; only funding links or HIGH-confidence timing links mark LINKED_WALLETS. */
 export function isLinkedCluster(wallet: { clusterId: string | null; cluster?: { label: string | null; confidence: string } | null }): boolean {
   if (!wallet.clusterId) return false;
-  return !(wallet.cluster?.label === 'timing' && wallet.cluster?.confidence === 'LOW');
+  return !(wallet.cluster?.label === 'timing' && wallet.cluster?.confidence !== 'HIGH');
 }
 
 /** Bounded cohort, deterministic rank within it. Never ranks by token growth or promotes operator review. */
