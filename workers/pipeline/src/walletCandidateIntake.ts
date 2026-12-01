@@ -41,7 +41,7 @@ const provenOverallMetrics = (perfValue: unknown, profile?: { score: number; med
 
 export const WALLET_INTAKE_KEY = 'wallet.evaluation.intake';
 /** `evictMaxScore` is a reversible capacity policy: stale provisional wallets below it can be released to make room for new candidates. History is kept and they can be reactivated. */
-export const WALLET_INTAKE_LIMITS = { capacity: 200, perCycle: 2, automatedEvictPerCycle: 10, staleProvisionalMs: 7 * 86_400_000, automatedEvictMs: 24 * 3_600_000, evictMaxScore: 50, evictMaxHoldSeconds: 300, minMedianQuoteSol: 0.01 } as const;
+export const WALLET_INTAKE_LIMITS = { capacity: 200, perCycle: 2, automatedEvictPerCycle: 20, staleProvisionalMs: 7 * 86_400_000, automatedEvictMs: 2 * 3_600_000, evictMaxScore: 50, evictMaxHoldSeconds: 300, minMedianQuoteSol: 0.1 } as const;
 const SpendSummary = z.object({ matchedTokens: z.number().int().nonnegative(),
   medianMatchedQuoteSol: z.union([z.number().finite(), z.string().regex(/^\d+(\.\d+)?$/)]).nullable() }).optional();
 const Hold = z.object({ checkedAt: z.string().datetime(), tokenId: z.string(), mint: z.string(), stillHolding: z.boolean(),
@@ -91,10 +91,9 @@ export async function intakeEmergingWallets(db: PrismaClient, now = new Date()) 
       // Prefer observed holders and multi-winner candidates first, then unprobed candidates, then confirmed dumpers.
       const pending = candidates.filter(w => !existing.has(w.address)).sort((a,b) =>
         holdRank(b) - holdRank(a) || b.winnerScore - a.winnerScore || spendSize(b) - spendSize(a) || b.scannedTokens - a.scannedTokens);
-      if (out.capacity === 0 && pending.length > 0) {
-        out.evicted = await evictStaleProvisional(tx, now, Math.min(WALLET_INTAKE_LIMITS.perCycle, pending.length));
-        out.capacity += out.evicted;
-      }
+      const needed = out.capacity === 0 && pending.length > 0 ? Math.min(WALLET_INTAKE_LIMITS.perCycle, pending.length) : 0;
+      out.evicted = await evictStaleProvisional(tx, now, needed);
+      out.capacity += out.evicted;
       const selected = pending.slice(0, Math.min(WALLET_INTAKE_LIMITS.perCycle, out.capacity));
       out.considered = candidates.length;
       if (selected.length) out.added = (await tx.trackedWallet.createMany({ data: selected.map(w => ({ address: w.address, source: 'DISCOVERED', active: true, researchReview: 'PROVISIONAL' })), skipDuplicates: true })).count;
@@ -108,10 +107,11 @@ export async function intakeEmergingWallets(db: PrismaClient, now = new Date()) 
 /** Releases the oldest stale provisional wallets that have not established a small-cap record,
  * prioritizing automated/spray wallets first (even if survivorship bias inflated their score). */
 async function evictStaleProvisional(tx: Prisma.TransactionClient, now: Date, needed: number): Promise<number> {
-  if (needed <= 0 || typeof tx.trackedWallet.updateMany !== 'function') return 0;
+  if (typeof tx.trackedWallet.updateMany !== 'function') return 0;
+  const canReadSettings = typeof tx.systemSetting.findMany === 'function';
+  if (needed <= 0 && !canReadSettings) return 0;
   const staleCutoff = new Date(+now - WALLET_INTAKE_LIMITS.staleProvisionalMs);
   const automatedCutoff = new Date(+now - WALLET_INTAKE_LIMITS.automatedEvictMs);
-  const canReadSettings = typeof tx.systemSetting.findMany === 'function';
   const stalePool = await tx.trackedWallet.findMany({
     where: {
       source: 'DISCOVERED',

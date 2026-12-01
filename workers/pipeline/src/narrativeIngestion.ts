@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from '@narra/database';
+import type { PrismaClient } from '@narra/database';
 import {
   computeNarrativeMetrics, extractTokenRefs, normalizeHandle, normalizeText, normalizeTopic, sha256, simhash64,
   type MentionPoint, type NarrativeProvider, type RawMention,
@@ -123,17 +123,17 @@ export async function ingestNarratives(db: PrismaClient, providers: NarrativePro
     const c = computeNarrativeMetrics(points, now, isNew ? undefined : prev.stage);
     const knownCreators = new Set(stored.map((m) => m.creatorId).filter((x): x is string => !!x));
 
-    const ops: Prisma.PrismaPromise<unknown>[] = [
-      db.narrative.update({ where: { id }, data: { stage: c.stage, score: c.score, velocity: c.mentionVelocity, acceleration: c.acceleration, organicScore: c.organicScore, saturationRisk: c.saturationRisk } }),
-      db.narrativeMetric.create({ data: { narrativeId: id, score: c.score, velocity: c.mentionVelocity, acceleration: c.acceleration, organicScore: c.organicScore, manipulationRisk: c.manipulationRisk, mentionVelocity: c.mentionVelocity, creatorVelocity: c.creatorVelocity, engagementVelocity: c.engagementVelocity, at: now } }),
-      ...bulkCreatorRoles(db,[...c.roles].filter(([creator]) => knownCreators.has(creator)).map(([creator,role])=>({narrativeId:id,creatorId:creator,role}))),
-    ];
     const changed = c.stage !== prev.stage;
     const alert = changed ? ALERT_FOR[c.stage] : undefined;
-    if (alert) {
-      ops.push(db.alert.create({ data: { kind: alert.kind, priority: alert.priority, title: `${prev.name} ${alert.verb}`, body: `Score ${c.score}, velocity ${c.mentionVelocity}%, organic ${c.organicScore}${c.organicKnown ? '' : ' (not enough data)'}.`, refType: 'NARRATIVE', refId: id, createdAt: now } }));
-    }
-    await db.$transaction(ops);
+    const roleRows = [...c.roles].filter(([creator]) => knownCreators.has(creator)).map(([creator, role]) => ({ narrativeId: id, creatorId: creator, role }));
+    await db.$transaction(async (tx) => {
+      await tx.narrative.update({ where: { id }, data: { stage: c.stage, score: c.score, velocity: c.mentionVelocity, acceleration: c.acceleration, organicScore: c.organicScore, saturationRisk: c.saturationRisk } });
+      await tx.narrativeMetric.create({ data: { narrativeId: id, score: c.score, velocity: c.mentionVelocity, acceleration: c.acceleration, organicScore: c.organicScore, manipulationRisk: c.manipulationRisk, mentionVelocity: c.mentionVelocity, creatorVelocity: c.creatorVelocity, engagementVelocity: c.engagementVelocity, at: now } });
+      for (const op of bulkCreatorRoles(tx, roleRows)) await op;
+      if (alert) {
+        await tx.alert.create({ data: { kind: alert.kind, priority: alert.priority, title: `${prev.name} ${alert.verb}`, body: `Score ${c.score}, velocity ${c.mentionVelocity}%, organic ${c.organicScore}${c.organicKnown ? '' : ' (not enough data)'}.`, refType: 'NARRATIVE', refId: id, createdAt: now } });
+      }
+    }, { timeout: 30_000, maxWait: 15_000 });
     summary.narrativesUpdated++;
     if (changed) summary.stageChanges++;
     void slug;

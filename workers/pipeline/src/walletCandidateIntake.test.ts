@@ -287,12 +287,12 @@ it('evicts survivorship-biased automated bots even when they hold a small-cap wi
  expect(await reactivateProvenWallets(rDb,now)).toMatchObject({reactivated:1,candidates:1});
  expect(reactivateUpdates).toHaveBeenCalledWith({where:{id:{in:['inactive-human']}},data:{active:true}});
 });
-it('drains up to 10 confirmed automated bots per cycle without over-evicting stale non-automated wallets',async()=>{
+it('drains up to 20 confirmed automated bots per cycle (even when capacity > 0) without over-evicting stale non-automated wallets',async()=>{
  const createMany=vi.fn(async(args:{data:unknown[]})=>({count:args.data.length}));
  const updateMany=vi.fn(async(args:{where:{id:{in:string[]}}})=>({count:args.where.id.in.length}));
  const upsert=vi.fn(async()=>({}));
  let findCalls=0;
- const bots=Array.from({length:12},(_,i)=>({id:`bot-${i+1}`,createdAt:new Date(+now-36*3_600_000),profile:{score:80,medianHoldSeconds:600}}));
+ const bots=Array.from({length:22},(_,i)=>({id:`bot-${i+1}`,createdAt:new Date(+now-3*3_600_000),profile:{score:80,medianHoldSeconds:600}}));
  const staleHuman={id:'stale-human',createdAt:new Date(+now-10*86_400_000),profile:{score:20,medianHoldSeconds:1200}};
  const tx={
   $executeRaw:vi.fn(async()=>0),
@@ -302,7 +302,7 @@ it('drains up to 10 confirmed automated bots per cycle without over-evicting sta
    upsert,
   },
   trackedWallet:{
-   count:async()=>200,
+   count:async()=>195,
    findMany:async()=>{findCalls++;return findCalls===1?[]:[...bots,staleHuman];},
    updateMany,
    createMany,
@@ -311,8 +311,8 @@ it('drains up to 10 confirmed automated bots per cycle without over-evicting sta
  };
  const db={$transaction:async(fn:(tx:unknown)=>unknown)=>fn(tx)} as unknown as PrismaClient;
  const res=await intakeEmergingWallets(db,now);
- expect(res).toMatchObject({evicted:10,added:2,reason:'EVALUATION_ONLY'});
+ expect(res).toMatchObject({evicted:20,added:2,reason:'EVALUATION_ONLY'});
  const evictedIds=updateMany.mock.calls[0]?.[0].where.id.in as string[];
- expect(evictedIds).toHaveLength(10);
+ expect(evictedIds).toHaveLength(20);
  expect(evictedIds).not.toContain('stale-human');
 });
