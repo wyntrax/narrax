@@ -29,7 +29,7 @@ export function bulkProfiles(db:PublicationClient,rows:ProfilePublication[]):Pri
  }
  return ops;
 }
-export function bulkCreatorRoles(db:PrismaClient,rows:Pick<Prisma.NarrativeCreatorUncheckedCreateInput,'narrativeId'|'creatorId'|'role'>[]):Prisma.PrismaPromise<unknown>[] {
+export function bulkCreatorRoles(db:Pick<PrismaClient,'$executeRaw'>,rows:Pick<Prisma.NarrativeCreatorUncheckedCreateInput,'narrativeId'|'creatorId'|'role'>[]):Prisma.PrismaPromise<unknown>[] {
  const ops:Prisma.PrismaPromise<unknown>[]=[];
  for(let i=0;i<rows.length;i+=PUBLICATION_BATCH_SIZE){
   const payload=JSON.stringify(rows.slice(i,i+PUBLICATION_BATCH_SIZE).map(r=>({id:randomUUID(),...r})));
