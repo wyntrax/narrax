@@ -152,4 +152,43 @@ describe('synthesizeSignalOpportunities', () => {
     expect(created).toHaveLength(1);
     expect(created[0]!.smartMoneyScore).toBe(0);
   });
+
+  it('synthesizes Opportunity rows from live ConsensusSignal leads and invokes onOpportunityCreated', async () => {
+    const created: Record<string, unknown>[] = [];
+    const onOpportunityCreated = vi.fn(async () => {});
+    const db = {
+      walletResearchSignal: { findMany: vi.fn(async () => []) },
+      earlyRadarOutcome: { findMany: vi.fn(async () => []) },
+      consensusSignal: {
+        findMany: vi.fn(async () => [
+          { tokenId: 'tok-cons', score: 68, walletCount: 4, independentEntities: 3, netFlowSol: '14.2', at: new Date(NOW.getTime() - 10 * 60_000) },
+        ]),
+      },
+      token: {
+        findMany: vi.fn(async () => [{
+          id: 'tok-cons',
+          mint: 'ConsMint11111111111111111111111111111111111',
+          symbol: 'CONS',
+          createdOnChainAt: new Date(NOW.getTime() - 6 * 3_600_000),
+          metrics: [{ priceUsd: '0.01', liquidityUsd: '95000', marketCapUsd: '500000', at: new Date(NOW.getTime() - 2 * 60_000) }],
+          holders: [{ holders: 320, top10Pct: 22, devHoldingPct: 1 }],
+          consensus: [{ score: 68, at: new Date(NOW.getTime() - 10 * 60_000) }],
+          narratives: [],
+        }]),
+      },
+      tokenMetric: { findFirst: vi.fn(async () => ({ priceUsd: '0.008' })), aggregate: vi.fn(async () => ({ _max: { priceUsd: '0.011' } })) },
+      systemSetting: { findMany: vi.fn(async () => []) },
+      opportunity: {
+        findFirst: vi.fn(async () => null),
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { created.push(data); return { id: 'opp-cons', ...data }; }),
+      },
+    } as unknown as PrismaClient;
+
+    const res = await synthesizeSignalOpportunities(db, NOW, { onOpportunityCreated });
+    expect(res).toMatchObject({ consensusCandidates: 1, opportunitiesWritten: 1 });
+    expect(created).toHaveLength(1);
+    expect(created[0]!.tokenId).toBe('tok-cons');
+    expect(created[0]!.smartMoneyScore).toBe(68);
+    expect(onOpportunityCreated).toHaveBeenCalledWith('ConsMint11111111111111111111111111111111111');
+  });
 });

@@ -18,6 +18,67 @@ const n = (v: { toString(): string } | null | undefined) => (v == null ? null : 
 const Paging = z.object({ limit: Limit, cursor: IdCursor.optional() });
 const OppCursor = z.tuple([z.number().finite(), z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)]);
 
+type OpportunitySmartMoneyView = {
+  walletCount: number;
+  netFlowSol: number;
+  wallets: { address: string; label: string | null; score: number | null; netSol: number; lastTradeAt: Date }[];
+};
+
+async function opportunitySmartMoneyViews(db: PrismaClient, tokenIds: string[], now: Date): Promise<Map<string, OpportunitySmartMoneyView>> {
+  const out = new Map<string, OpportunitySmartMoneyView>();
+  if (!tokenIds.length || typeof db.walletTrade?.findMany !== 'function') return out;
+  const since = new Date(now.getTime() - 24 * 3_600_000);
+  const trades = await db.walletTrade.findMany({
+    where: {
+      tokenId: { in: tokenIds },
+      at: { gte: since, lte: now },
+      wallet: { active: true, researchReview: { not: 'REJECTED' } },
+    },
+    select: {
+      tokenId: true, side: true, amountSol: true, at: true,
+      wallet: { select: { id: true, address: true, label: true, profile: { select: { score: true } } } },
+    },
+    orderBy: { at: 'desc' },
+    take: 1000,
+  });
+  if (!trades.length) return out;
+  const walletIds = [...new Set(trades.map(t => t.wallet.id))];
+  const intelRows = typeof db.systemSetting?.findMany === 'function'
+    ? await db.systemSetting.findMany({ where: { key: { in: walletIds.map(id => `wallet.intelligence.${id}`) } }, select: { key: true, value: true } })
+    : [];
+  const automatedIds = new Set<string>();
+  for (const row of intelRows) {
+    const v = row.value as { automation?: { automated?: unknown } } | null;
+    if (v?.automation?.automated === true) automatedIds.add(row.key.slice('wallet.intelligence.'.length));
+  }
+  const byToken = new Map<string, Map<string, { address: string; label: string | null; score: number | null; netSol: number; lastTradeAt: Date }>>();
+  for (const t of trades) {
+    if (automatedIds.has(t.wallet.id)) continue;
+    const sol = n(t.amountSol) ?? 0;
+    const signed = t.side === 'BUY' ? sol : -sol;
+    let map = byToken.get(t.tokenId);
+    if (!map) { map = new Map(); byToken.set(t.tokenId, map); }
+    const cur = map.get(t.wallet.id);
+    if (cur) {
+      cur.netSol += signed;
+      if (t.at > cur.lastTradeAt) cur.lastTradeAt = t.at;
+    } else {
+      map.set(t.wallet.id, { address: t.wallet.address, label: t.wallet.label, score: t.wallet.profile?.score ?? null, netSol: signed, lastTradeAt: t.at });
+    }
+  }
+  for (const [tokenId, map] of byToken) {
+    const buyers = [...map.values()].filter(w => w.netSol > 0).sort((a, b) => b.netSol - a.netSol || (b.score ?? -1) - (a.score ?? -1));
+    if (!buyers.length) continue;
+    const netFlowSol = Math.round(buyers.reduce((s, w) => s + w.netSol, 0) * 100) / 100;
+    out.set(tokenId, {
+      walletCount: buyers.length,
+      netFlowSol,
+      wallets: buyers.slice(0, 5).map(w => ({ ...w, netSol: Math.round(w.netSol * 100) / 100 })),
+    });
+  }
+  return out;
+}
+
 /** Read-only endpoints that feed the UI. Market data is shared; positions and trades are scoped to the signed-in user. */
 export function registerReadRoutes(app: FastifyInstance, deps: Pick<AccountDeps, 'db' | 'verifier' | 'now'> & {marketQuotes?: MarketQuoteSource}): void {
   const db: PrismaClient = deps.db;
@@ -98,6 +159,7 @@ export function registerReadRoutes(app: FastifyInstance, deps: Pick<AccountDeps,
     const images=await marketTokenImages(db,page.map(o=>o.token));
     const safety=await radarSafetyViews(db,page.map(o=>o.token),now());
     const latestEvidence=await latestEvidenceViews(db,page.map(o=>o.token),now());
+    const smartMoney=await opportunitySmartMoneyViews(db,page.map(o=>o.token.id),now());
     return {
       nextCursor: rest.length > q.data.limit && lastRow ? encodeCursor([lastRow.score, lastRow.id]) : null,
       items: page.map((o) => {
@@ -109,6 +171,7 @@ export function registerReadRoutes(app: FastifyInstance, deps: Pick<AccountDeps,
           attentionGrowth: o.attentionGrowth, priceGrowth: o.priceGrowth,
           radarSafety:safety.get(o.token.id),
           latestEvidence:latestEvidence.get(o.token.id),
+          smartMoney:smartMoney.get(o.token.id)??null,
           token: { mint: o.token.mint, symbol: o.token.symbol, name: o.token.name, imageUrl:images.get(o.token.id)??null, priceUsd: n(m?.priceUsd), marketCapUsd: n(m?.marketCapUsd), liquidityUsd: n(m?.liquidityUsd) },
           narrative: o.narrative, decision: d ? { action: d.action, confidence: d.confidence } : null,
         };

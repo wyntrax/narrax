@@ -23,9 +23,18 @@ export const NarrativeDetailSchema=NarrativeSchema.omit({tokenCount:true}).exten
  creators:z.array(z.object({platform:text,handle:text,role:text})),
  tokens:z.array(TokenRef.extend({relation:text,ogScore:number,confidence:number,marketCapUsd:nullable,liquidityUsd:nullable}))
 });
+export const OpportunitySmartMoneyWalletSchema=z.object({
+  address:text,label:text.nullable(),score:nullable,netSol:number,lastTradeAt:date,
+});
+export const OpportunitySmartMoneySchema=z.object({
+  walletCount:z.number().int().nonnegative(),
+  netFlowSol:number,
+  wallets:z.array(OpportunitySmartMoneyWalletSchema),
+});
 export const OpportunitySchema=z.object({
   latestEvidence:LatestEvidenceSchema.optional(),
   radarSafety:RadarSafetyViewSchema.optional(),
+  smartMoney:OpportunitySmartMoneySchema.nullable().optional(),
  id:text,createdAt:date,score:number,
  scores:z.object({narrative:number,smartMoney:number,liquidity:number,momentum:number,og:number,risk:number}),
  attentionGrowth:nullable,priceGrowth:nullable,token:TokenSummary,narrative:NarrativeRef.nullable(),

@@ -60,14 +60,40 @@
 .rp-rotation-empty{margin:0;font-size:12px;color:var(--tx2)}
 
 /* Opportunities page */
-.opportunities-page .idea-board{margin:0}
-.opportunities-page .idea-card{gap:14px;transition:border-color .2s}
-.opportunities-page .idea-card:hover{border-color:color-mix(in srgb,var(--tx) 30%,var(--bd))}
-.opportunities-page .idea-card-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.opportunities-page .idea-narrative-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--tx2)}
+.opportunities-page .idea-board{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px;align-items:start}
+.opportunities-page .idea-card{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:14px;transition:border-color .2s ease,box-shadow .2s ease,transform .2s ease}
+.opportunities-page .idea-card:hover,.opportunities-page .idea-card:focus-within{border-color:color-mix(in srgb,var(--tx) 32%,var(--bd));box-shadow:0 10px 28px rgba(0,0,0,.28)}
+.opportunities-page .idea-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.opportunities-page .idea-card-token{min-width:0;text-decoration:none}
+.opportunities-page .idea-score-pill{flex-shrink:0;font-weight:600}
+.opportunities-page .idea-meta-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-height:24px}
+.opportunities-page .idea-narrative-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0;font-size:12px;color:var(--tx2)}
 .opportunities-page .idea-narrative-line a{color:var(--tx);text-decoration:none;font-weight:500}
 .opportunities-page .idea-narrative-line a:hover{text-decoration:underline;text-underline-offset:4px}
+.opportunities-page .idea-sm-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px}
+.opportunities-page .idea-quick-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--bd) 85%,transparent);background:color-mix(in srgb,var(--bg) 70%,transparent)}
+.opportunities-page .idea-quick-stats>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.opportunities-page .idea-quick-stats span:first-child{font-size:11px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.opportunities-page .idea-quick-stats strong{font-size:13px;font-weight:600;display:flex;align-items:center;min-height:22px}
+.opportunities-page .idea-card-drawer{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .24s ease,opacity .2s ease}
+.opportunities-page .idea-card:hover .idea-card-drawer,.opportunities-page .idea-card:focus-within .idea-card-drawer,.opportunities-page .idea-card[data-selected="true"] .idea-card-drawer{grid-template-rows:1fr;opacity:1}
+.opportunities-page .idea-card-drawer-inner{overflow:hidden;display:grid;gap:10px;padding-top:2px}
+.opportunities-page .idea-drawer-label{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--tx2)}
+.opportunities-page .idea-sm-list{display:grid;gap:6px;padding:10px 12px;border-radius:10px;border:1px solid var(--bd);background:color-mix(in srgb,var(--bg) 60%,transparent)}
+.opportunities-page .idea-sm-list ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.opportunities-page .idea-sm-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+.opportunities-page .idea-sm-list a{color:var(--tx);text-decoration:none;font-family:var(--font-mono,monospace);font-size:12px}
+.opportunities-page .idea-sm-list a:hover{text-decoration:underline;text-underline-offset:3px}
+.opportunities-page .idea-sm-meta{display:inline-flex;align-items:center;gap:6px;color:var(--rp-pos)}
+.opportunities-page .idea-mini-scores{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;padding:10px 12px;border-radius:10px;border:1px solid var(--bd);background:color-mix(in srgb,var(--bg) 60%,transparent)}
+.opportunities-page .idea-mini-score{display:grid;gap:4px}
+.opportunities-page .idea-mini-score>div:first-child{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--tx2)}
+.opportunities-page .idea-mini-score b{color:var(--tx);font-weight:600}
+.opportunities-page .idea-card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--bd) 80%,transparent);margin-top:auto}
+.opportunities-page .idea-card-date{font-size:11px;color:var(--tx2)}
+.opportunities-page .idea-review-btn{padding:6px 10px;font-size:12px}
 .opportunities-page .idea-actions-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+@media (prefers-reduced-motion:reduce){.opportunities-page .idea-card,.opportunities-page .idea-card-drawer{transition:none}}
 
 .rp-analysis-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
 .rp-analysis-card{padding:16px;border:1px solid var(--bd);border-radius:14px;background:var(--bg);min-width:0}
