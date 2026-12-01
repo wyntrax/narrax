@@ -5,13 +5,15 @@ import type { ReactNode } from 'react';
 import messages from '../../../messages/research/en.json';
 import { OpportunitiesPage } from './opportunities';
 vi.mock('@/i18n/navigation', () => ({ Link: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a> }));
-vi.mock('./session', () => ({ useResearchQuery: (path: string) => ({ isPending: false, isError: false, isFetching: false, refetch: vi.fn(), data: path.startsWith('tokens/') ? { observation: null, metrics: null } : { items: [{ id: 'idea', createdAt: '2026-10-18T00:00:00Z', score: 50, scores: { narrative: 50 }, token: { mint: 'mint', symbol: 'TOKEN', name: 'Token name' }, narrative: null, decision: null }], nextCursor: null } }) }));
+vi.mock('./session', () => ({ useResearchQuery: (path: string) => ({ isPending: false, isError: false, isFetching: false, refetch: vi.fn(), data: path.startsWith('tokens/') ? { observation: null, metrics: null } : { items: [{ id: 'idea', createdAt: '2026-10-18T00:00:00Z', score: 68, scores: { narrative: 50, smartMoney: 72, liquidity: 60, momentum: 55, og: 40, risk: 20 }, token: { mint: 'mint', symbol: 'TOKEN', name: 'Token name', marketCapUsd: 250000 }, narrative: null, decision: null, smartMoney: { walletCount: 2, netFlowSol: 12.5, wallets: [{ address: '2uWDnUSTxjPR1111111111111111111111111111111', label: 'Alpha Whale', score: 82, netSol: 8.5, lastTradeAt: '2026-10-18T00:00:00Z' }] } }], nextCursor: null } }) }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-it('review reveals, scrolls to and focuses the detail, including repeated clicks', () => {
+it('review reveals, scrolls to and focuses the detail, including repeated clicks, and displays smart money wallets', () => {
   const scroll = vi.fn();
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll });
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
   render(<NextIntlClientProvider locale="en" messages={{ workspace: messages }}><OpportunitiesPage /></NextIntlClientProvider>);
+  expect(screen.getByText('Alpha Whale')).toBeInTheDocument();
+  expect(screen.getByText('+8.5 SOL')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /Review this idea/ }));
   expect(scroll).toHaveBeenCalledWith({ behavior: 'instant', block: 'start' });
   expect(document.activeElement).toHaveClass('idea-detail');

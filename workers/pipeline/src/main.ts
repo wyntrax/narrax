@@ -172,7 +172,7 @@ async function main(): Promise<void> {
         mentionLinks: await attributeNarrativeMentions(db),
         ...(await resolveTokens(db, undefined, { safety: radarSafety, tradeability, launchEvidence: deps?.launchEvidence ?? null })),
         social: await scanSocialTokens(db, { quotes: deps?.quotes ?? null, safety: radarSafety, tradeability, launchEvidence: deps?.launchEvidence ?? null }).catch(() => 'social scan failed'),
-        signals: await synthesizeSignalOpportunities(db).catch(() => 'signal opportunities failed'),
+        signals: await synthesizeSignalOpportunities(db, new Date(), { onOpportunityCreated: (mint) => queues.enqueueTradeEvidenceRefresh(mint) }).catch(() => 'signal opportunities failed'),
       });
     }, { connection, concurrency: 1 }),
     // One refresh at a time: the sources are rate limited per process.

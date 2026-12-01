@@ -15,6 +15,10 @@ export const SIGNAL_OPPORTUNITY_LIMITS = {
   /** Minimum liquidity and holder floors (matches narrative opportunity floors). */
   minLiquidityUsd: 20_000,
   minHolders: 50,
+  /** Minimum Smart Money consensus floors to synthesize an Opportunity from live ConsensusSignal rows. */
+  consensusMinScore: 45,
+  consensusMinEntities: 2,
+  consensusMinNetSol: 0.5,
   /** Avoid writing duplicate Opportunity rows for the same token within 60m unless score jumps >= 5 pts. */
   dedupeWindowMs: 60 * 60_000,
   scoreJumpDelta: 5,
@@ -37,6 +41,7 @@ const num = (v: { toString(): string } | null | undefined) => (v == null ? null 
 export interface SignalOpportunitySummary {
   flowCandidates: number;
   radarCandidates: number;
+  consensusCandidates: number;
   evaluated: number;
   opportunitiesWritten: number;
   skippedLowLiquidity: number;
@@ -45,18 +50,26 @@ export interface SignalOpportunitySummary {
   skippedDuplicate: number;
 }
 
+export interface SignalOpportunityOptions {
+  /** Optional hook invoked after creating a new Opportunity (e.g. enqueue 5/5 trade-evidence refresh). */
+  onOpportunityCreated?: (mint: string) => Promise<unknown>;
+}
+
 /**
- * Feeds qualified Smart Money Flow (`BUY`) tokens and non-blocked Early Radar candidates into the
- * shared `Opportunity` table so AI analysis and `/app/analytics` evaluate real, diverse on-chain
- * catalysts—not only Treg narrative matches.
+ * Feeds qualified Smart Money Flow (`BUY`) tokens, live Smart Money Consensus (`ConsensusSignal`),
+ * and non-blocked Early Radar candidates into the shared `Opportunity` table so AI analysis,
+ * `/app/opportunities`, and `/app/analytics` evaluate real, diverse on-chain catalysts—not only
+ * Treg narrative matches.
  */
 export async function synthesizeSignalOpportunities(
   db: PrismaClient,
   now: Date = new Date(),
+  opts: SignalOpportunityOptions = {},
 ): Promise<SignalOpportunitySummary> {
   const out: SignalOpportunitySummary = {
     flowCandidates: 0,
     radarCandidates: 0,
+    consensusCandidates: 0,
     evaluated: 0,
     opportunitiesWritten: 0,
     skippedLowLiquidity: 0,
@@ -66,7 +79,21 @@ export async function synthesizeSignalOpportunities(
   };
 
   const since = new Date(now.getTime() - SIGNAL_OPPORTUNITY_LIMITS.lookbackMs);
-  const [flowRows, radarRows] = await Promise.all([
+  const consensusFindMany = typeof db.consensusSignal?.findMany === 'function'
+    ? db.consensusSignal.findMany({
+        where: {
+          at: { gte: since, lte: now },
+          score: { gte: SIGNAL_OPPORTUNITY_LIMITS.consensusMinScore },
+          independentEntities: { gte: SIGNAL_OPPORTUNITY_LIMITS.consensusMinEntities },
+          netFlowSol: { gte: SIGNAL_OPPORTUNITY_LIMITS.consensusMinNetSol },
+          token: { blacklisted: false },
+        },
+        orderBy: [{ score: 'desc' }, { at: 'desc' }],
+        take: SIGNAL_OPPORTUNITY_LIMITS.maxCandidatesPerRun,
+        select: { tokenId: true, score: true, walletCount: true, independentEntities: true, netFlowSol: true, at: true },
+      })
+    : Promise.resolve([]);
+  const [flowRows, radarRows, consensusRows] = await Promise.all([
     db.walletResearchSignal.findMany({
       where: { side: 'BUY', createdAt: { gte: since, lte: now }, token: { blacklisted: false } },
       orderBy: { createdAt: 'desc' },
@@ -79,6 +106,7 @@ export async function synthesizeSignalOpportunities(
       take: SIGNAL_OPPORTUNITY_LIMITS.maxCandidatesPerRun,
       select: { tokenId: true, score: true },
     }),
+    consensusFindMany,
   ]);
 
   const flowByToken = new Map<string, { walletCount: number; independentEntities: number; netFlowSol: number }>();
@@ -96,10 +124,23 @@ export async function synthesizeSignalOpportunities(
     const prev = radarByToken.get(r.tokenId) ?? 0;
     if (r.score != null && r.score > prev) radarByToken.set(r.tokenId, r.score);
   }
+  const consensusByToken = new Map<string, { score: number; walletCount: number; independentEntities: number; netFlowSol: number }>();
+  for (const r of consensusRows) {
+    const prev = consensusByToken.get(r.tokenId);
+    if (!prev || r.score > prev.score) {
+      consensusByToken.set(r.tokenId, {
+        score: r.score,
+        walletCount: r.walletCount,
+        independentEntities: r.independentEntities,
+        netFlowSol: num(r.netFlowSol) ?? 0,
+      });
+    }
+  }
 
   out.flowCandidates = flowByToken.size;
   out.radarCandidates = radarByToken.size;
-  const candidateIds = [...new Set([...flowByToken.keys(), ...radarByToken.keys()])].slice(0, SIGNAL_OPPORTUNITY_LIMITS.maxCandidatesPerRun);
+  out.consensusCandidates = consensusByToken.size;
+  const candidateIds = [...new Set([...flowByToken.keys(), ...consensusByToken.keys(), ...radarByToken.keys()])].slice(0, SIGNAL_OPPORTUNITY_LIMITS.maxCandidatesPerRun);
   if (!candidateIds.length) return out;
 
   const consensusCutoff = new Date(now.getTime() - SIGNAL_OPPORTUNITY_LIMITS.consensusMaxAgeMs);
@@ -150,6 +191,7 @@ export async function synthesizeSignalOpportunities(
     }
 
     const flow = flowByToken.get(t.id);
+    const consensusLead = consensusByToken.get(t.id);
     const radarScore = radarByToken.get(t.id) ?? null;
     const derivedFlowScore = flow ? deriveFlowConsensusScore(flow) : 0;
     const rawConsensus = t.consensus[0];
@@ -157,8 +199,8 @@ export async function synthesizeSignalOpportunities(
       rawConsensus && (!(rawConsensus.at instanceof Date) || (+rawConsensus.at >= +consensusCutoff && +rawConsensus.at <= +now))
         ? rawConsensus
         : undefined;
-    const smartMoneyScore = Math.max(freshConsensus?.score ?? 0, derivedFlowScore);
-    const hasSmartMoneyConsensus = Boolean(freshConsensus || flow);
+    const smartMoneyScore = Math.max(freshConsensus?.score ?? 0, consensusLead?.score ?? 0, derivedFlowScore);
+    const hasSmartMoneyConsensus = Boolean(freshConsensus || consensusLead || flow);
     const narrativeScore = rel?.narrative.score ?? (radarScore != null ? Math.min(85, Math.max(55, radarScore)) : 55);
     const ogScore = rel?.ogScore ?? 55;
 
@@ -216,6 +258,9 @@ export async function synthesizeSignalOpportunities(
       },
     });
     out.opportunitiesWritten++;
+    if (opts.onOpportunityCreated) {
+      await opts.onOpportunityCreated(t.mint).catch(() => {});
+    }
   }
 
   return out;

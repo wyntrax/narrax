@@ -1,7 +1,8 @@
 'use client';
 import {useState,useEffect,useRef} from 'react';
 import {useTranslations} from 'next-intl';
-import {ArrowUpRight,Info,RefreshCw,TrendingDown,TrendingUp} from 'lucide-react';
+import {ArrowUpRight,Info,RefreshCw,TrendingDown,TrendingUp,Users} from 'lucide-react';
+import {LATEST_EVIDENCE_MAX_AGE_MS,type LatestEvidence} from '@narra/shared';
 import {Link} from '@/i18n/navigation';
 import {useResearchQuery} from './session';
 import {OpportunitiesSchema,AnalysisSchema,TokenSchema,type Opportunity} from './contracts';
@@ -13,6 +14,34 @@ import {TokenIdentity} from './token-identity';
 import {SafetyEvidence} from './safety-evidence';
 import {LatestObservedEvidence} from './latest-evidence';
 import './research-pages.css';
+
+function scoreTone(score:number){
+ if(score>=65)return 'pos';
+ if(score>=45)return 'accent';
+ return 'neutral';
+}
+
+function freshEvidenceCount(value?:LatestEvidence){
+ if(!value)return 0;
+ const keys=['market','holders','risk','rugcheck','tradeability'] as const;
+ const now=Math.max(Date.now(),Date.parse(value.checkedAt));
+ return keys.filter(key=>{
+  const row=value[key];
+  if(!row||row.state!=='FRESH')return false;
+  const at=Date.parse(row.at??'');
+  return Number.isFinite(at)&&at<=now&&now-at<=LATEST_EVIDENCE_MAX_AGE_MS[key];
+ }).length;
+}
+
+function evidenceTone(count:number){
+ if(count>=5)return 'pos';
+ if(count>=3)return 'warn';
+ return 'muted';
+}
+
+function shortAddr(address:string){
+ return address.length>10?`${address.slice(0,4)}…${address.slice(-4)}`:address;
+}
 
 function decisionTone(action?:string|null){
  if(action==='BUY')return 'pos';
@@ -66,25 +95,62 @@ function RecordedOpportunities(){
     {label:t('enhance.linkedNarratives'),value:new Set(rows.flatMap(o=>o.narrative?[o.narrative.slug]:[])).size},
    ]}/>
    <div className="idea-board" aria-label={t('opportunities')}>
-    {rows.map(o=><article className="idea-card" key={o.id} data-selected={current?.id===o.id}>
-     <div className="idea-card-head">
-      <Link href={`/app/tokens/${encodeURIComponent(o.token.mint)}`}><TokenIdentity {...o.token} compact/></Link>
-      <div className="idea-card-badges">
-       <span className="rp-pill rp-pill-neutral">{t('score')} {f.number(o.score)}</span>
-       <span className="research-tag">{t('enhance.recordedIdea')}</span>
+    {rows.map(o=>{
+     const freshCount=freshEvidenceCount(o.latestEvidence);
+     const hasSafety=Boolean(o.radarSafety&&!(o.radarSafety.state==='NOT_RECORDED'&&!o.radarSafety.alertId));
+     const sm=o.smartMoney&&o.smartMoney.walletCount>0?o.smartMoney:null;
+     return <article className="idea-card" key={o.id} data-selected={current?.id===o.id}>
+      <div className="idea-card-head">
+       <Link className="idea-card-token" href={`/app/tokens/${encodeURIComponent(o.token.mint)}`}><TokenIdentity {...o.token} compact/></Link>
+       <span className={`rp-pill rp-pill-${scoreTone(o.score)} idea-score-pill`}>{t('score')} {f.number(o.score)}</span>
       </div>
-     </div>
-     <p className="idea-narrative-line">
-      {o.narrative?<><Link href={`/app/narratives/${encodeURIComponent(o.narrative.slug)}`}>{o.narrative.name}</Link><span className="rp-pill rp-pill-muted">{t(`stages.${o.narrative.stage}`)}</span></>:t('noLinkedNarrative')}
-     </p>
-     <dl className="research-facts">
-      <div><dt>{t('enhance.recordedDecision')}</dt><dd><span className={`rp-pill rp-pill-${decisionTone(o.decision?.action)}`}>{o.decision?.action??t('enhance.awaitingAnalysis')}</span></dd></div>
-      <div><dt>{t('enhance.recordedAt')}</dt><dd className="rp-num">{f.date(o.createdAt)}</dd></div>
-     </dl>
-     <LatestObservedEvidence value={o.latestEvidence} compact/>
-     {o.radarSafety&&!(o.radarSafety.state==='NOT_RECORDED'&&!o.radarSafety.alertId)&&<SafetyEvidence value={o.radarSafety} compact/>}
-     <button className="research-control" aria-pressed={current?.id===o.id} onClick={()=>{setSelected(o.id);setHistory(true);}}>{t('enhance.reviewIdea')} ↘</button>
-    </article>)}
+
+      <div className="idea-meta-strip">
+       <p className="idea-narrative-line">
+        {o.narrative?<><Link href={`/app/narratives/${encodeURIComponent(o.narrative.slug)}`}>{o.narrative.name}</Link><span className="rp-pill rp-pill-muted">{t(`stages.${o.narrative.stage}`)}</span></>:<span>{t('noLinkedNarrative')}</span>}
+       </p>
+       {sm&&<span className="rp-pill rp-pill-accent idea-sm-pill"><Users size={12} aria-hidden="true"/>{sm.walletCount} · +{f.number(sm.netFlowSol,1)} SOL</span>}
+      </div>
+
+      <div className="idea-quick-stats">
+       <div><span>{t('marketCap')}</span><strong className="rp-num">{f.usd(o.token.marketCapUsd)}</strong></div>
+       <div><span>{t('smartResearch.evidence')}</span><strong><span className={`rp-pill rp-pill-${evidenceTone(freshCount)}`}>{freshCount}/5</span></strong></div>
+       <div><span>{t('enhance.recordedDecision')}</span><strong><span className={`rp-pill rp-pill-${decisionTone(o.decision?.action)}`}>{o.decision?.action??t('enhance.awaitingAnalysis')}</span></strong></div>
+      </div>
+
+      <div className="idea-card-drawer">
+       <div className="idea-card-drawer-inner">
+        {sm&&sm.wallets.length>0&&<div className="idea-sm-list">
+         <span className="idea-drawer-label"><Users size={12} aria-hidden="true"/>{t('smartMoney')} ({sm.walletCount})</span>
+         <ul>
+          {sm.wallets.map(w=><li key={w.address}>
+           <Link href={`/app/wallets/${encodeURIComponent(w.address)}`}>{w.label||shortAddr(w.address)}</Link>
+           <span className="idea-sm-meta">
+            {w.score!=null&&<span className="rp-pill rp-pill-muted">{f.number(w.score,0)}</span>}
+            <strong className="rp-num">+{f.number(w.netSol,2)} SOL</strong>
+           </span>
+          </li>)}
+         </ul>
+        </div>}
+
+        <div className="idea-mini-scores">
+         {Object.entries(o.scores).map(([key,value])=><div key={key} className="idea-mini-score">
+          <div><span>{t(`scoreLabels.${key}`)}</span><b className="rp-num">{f.number(value,0)}</b></div>
+          <div className="score-track" aria-hidden="true"><i style={{width:`${Math.min(100,Math.max(0,value))}%`}}/></div>
+         </div>)}
+        </div>
+
+        <LatestObservedEvidence value={o.latestEvidence} compact/>
+        {hasSafety&&<SafetyEvidence value={o.radarSafety} compact/>}
+       </div>
+      </div>
+
+      <div className="idea-card-foot">
+       <span className="idea-card-date rp-num">{f.date(o.createdAt)}</span>
+       <button className="research-control idea-review-btn" aria-pressed={current?.id===o.id} onClick={()=>{setSelected(o.id);setHistory(true);}}>{t('enhance.reviewIdea')} ↘</button>
+      </div>
+     </article>;
+    })}
    </div>
 
    <div className="idea-actions-row">
