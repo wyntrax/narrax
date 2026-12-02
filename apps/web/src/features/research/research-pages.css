@@ -71,12 +71,13 @@
 .opportunities-page .idea-narrative-line a{color:var(--tx);text-decoration:none;font-weight:500}
 .opportunities-page .idea-narrative-line a:hover{text-decoration:underline;text-underline-offset:4px}
 .opportunities-page .idea-sm-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px}
-.opportunities-page .idea-quick-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--bd) 85%,transparent);background:color-mix(in srgb,var(--bg) 70%,transparent)}
+.opportunities-page .idea-quick-stats{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.25fr);gap:10px;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--bd) 85%,transparent);background:color-mix(in srgb,var(--bg) 70%,transparent)}
 .opportunities-page .idea-quick-stats>div{display:flex;flex-direction:column;gap:4px;min-width:0}
 .opportunities-page .idea-quick-stats span:first-child{font-size:11px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.opportunities-page .idea-quick-stats strong{font-size:13px;font-weight:600;display:flex;align-items:center;min-height:22px}
+.opportunities-page .idea-quick-stats strong{font-size:13px;font-weight:600;display:flex;align-items:center;min-height:22px;min-width:0}
+.opportunities-page .idea-quick-stats .rp-pill{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .opportunities-page .idea-card-drawer{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .24s ease,opacity .2s ease}
-.opportunities-page .idea-card:hover .idea-card-drawer,.opportunities-page .idea-card:focus-within .idea-card-drawer,.opportunities-page .idea-card[data-selected="true"] .idea-card-drawer{grid-template-rows:1fr;opacity:1}
+.opportunities-page .idea-card:hover .idea-card-drawer,.opportunities-page .idea-card:focus-within .idea-card-drawer{grid-template-rows:1fr;opacity:1}
 .opportunities-page .idea-card-drawer-inner{overflow:hidden;display:grid;gap:10px;padding-top:2px}
 .opportunities-page .idea-drawer-label{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--tx2)}
 .opportunities-page .idea-sm-list{display:grid;gap:6px;padding:10px 12px;border-radius:10px;border:1px solid var(--bd);background:color-mix(in srgb,var(--bg) 60%,transparent)}
