@@ -37,11 +37,14 @@ export const IntegrationsSchema=z.object({
   telegram:z.object({enabled:SourcedFlag,chatId:SourcedText,botToken:SecretStatus,maxAgeMin:SourcedCount,maxPerRun:SourcedCount,sendDelayMs:SourcedCount}),
   treg:z.object({enabled:SourcedFlag,token:SecretStatus,org:SourcedText}),
   wyntrax:z.object({enabled:SourcedFlag,apiUrl:SourcedText,apiKey:SecretStatus,creatorId:SourcedText}).optional(),
+  coingecko:z.object({enabled:SourcedFlag,apiKey:SecretStatus,baseUrl:SourcedText,minIntervalMs:SourcedCount,maxInfoCallsPerRun:SourcedCount}).optional(),
   invalid:z.array(z.string()),
 });
 export type Integrations=z.infer<typeof IntegrationsSchema>;
 const SecretPool=z.object({configured:Count,source:SettingSource});
+const SourcedPlan=z.object({value:z.enum(['free','developer']),source:SettingSource});
 export const HeliusSchema=z.object({
+  plan:SourcedPlan.optional(),
   rpcUrls:SecretPool,
   rpcFallbackUrls:SecretPool,
   apiKey:SecretStatus,
@@ -63,6 +66,7 @@ export const HeliusTestSchema=z.object({
 });
 export type HeliusTest=z.infer<typeof HeliusTestSchema>;
 export const TelegramTestSchema=z.object({ok:z.literal(true),messageId:z.string().optional()});
+export const CoinGeckoTestSchema=z.object({ok:z.literal(true),latencyMs:z.number().nonnegative(),pools:Count});
 const Source = z.enum(['database','environment']);
 export const RuntimeSettingsSchema = z.object({
   privyAppId: z.object({value:z.string(),source:Source}),

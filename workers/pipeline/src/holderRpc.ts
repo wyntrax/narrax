@@ -8,7 +8,13 @@ export const HOLDER_RPC_LIMITS={maxBytes:8*1024*1024,maxAccounts:20_000,timeoutM
 const Slot=z.number().int().nonnegative().safe();
 const Account=z.object({owner:z.string(),executable:z.literal(false),data:z.tuple([z.string(),z.literal('base64')])});
 const Mint=z.object({context:z.object({slot:Slot}),value:Account.nullable()});
-const Accounts=z.object({context:z.object({slot:Slot}),value:z.array(z.object({pubkey:z.string(),account:Account})).max(HOLDER_RPC_LIMITS.maxAccounts)});
+const AccountEntry=z.object({pubkey:z.string(),account:Account});
+const Accounts=z.object({context:z.object({slot:Slot}),value:z.array(AccountEntry).max(HOLDER_RPC_LIMITS.maxAccounts)});
+const AccountsV2=z.object({
+ context:z.object({slot:Slot}).optional(),
+ accounts:z.array(AccountEntry).max(HOLDER_RPC_LIMITS.maxAccounts),
+ paginationKey:z.string().nullable().optional(),
+});
 const LargestAccounts=z.object({context:z.object({slot:Slot}),value:z.array(z.object({address:z.string(),amount:z.string().regex(/^\d+$/)}))});
 export type HolderRpcEndpoint='primary'|'fallback';
 export type HolderRpcResult=({ok:true;mint:string;holders:number;top10Pct:number;sourceAt:Date;slot:number;accounts:number;program:string}|{ok:false;reason:'RATE_LIMITED'|'UNAVAILABLE'|'INVALID_OR_INCOMPLETE'|'STALE'|'TOO_LARGE'})&{endpoint?:HolderRpcEndpoint;failedOver?:boolean};
@@ -35,7 +41,7 @@ function mintWithheld(raw:Buffer):bigint{
 }
 
 /** Complete, bounded finalized account enumeration. No indexed-provider retrieval timestamp is used as evidence. */
-export function makeHolderRpcSource(url:string,opts:{fetch?:typeof fetch;now?:()=>Date;timeoutMs?:number;minIntervalMs?:number}={}):HolderRpcSource{
+export function makeHolderRpcSource(url:string,opts:{fetch?:typeof fetch;now?:()=>Date;timeoutMs?:number;minIntervalMs?:number;/** Use Helius paginated getProgramAccountsV2 (1 credit/page) with automatic fallback. */useV2?:boolean}={}):HolderRpcSource{
  let nextReadAt=0;
  return {async get(mint){
   if(!isSolanaAddress(mint))return {ok:false,reason:'INVALID_OR_INCOMPLETE'};
@@ -64,7 +70,9 @@ export function makeHolderRpcSource(url:string,opts:{fetch?:typeof fetch;now?:()
     // The provider's account-set cap is a query property, not an endpoint throttle.
     // Do not fail over or pause for it; back the token off as oversized.
     else if(code===-32600)reason='TOO_LARGE';
-    throw Error('RPC unavailable');
+    const err=new Error('RPC unavailable') as Error&{rpcCode?:number};
+    if(typeof code==='number')err.rpcCode=code;
+    throw err;
    }
    if(envelope.id!==requestId||envelope.jsonrpc!=='2.0')invalid();
    return envelope.result;
@@ -85,7 +93,32 @@ export function makeHolderRpcSource(url:string,opts:{fetch?:typeof fetch;now?:()
    // Do not pin minContextSlot to the mint read: the provider's scan index can lag that
    // slot by one and answer -32016 even though the data is current. The response reports
    // its own slot, which is checked against the mint read below.
-   const scan=Accounts.parse(await call('getProgramAccounts',[program,{encoding:'base64',commitment:'finalized',withContext:true,filters,dataSlice:{offset:0,length:109}}]));
+   let scan:{context:{slot:number};value:z.infer<typeof AccountEntry>[]} | null = null;
+   if(opts.useV2){
+    try{
+     const collected:z.infer<typeof AccountEntry>[]=[];
+     let paginationKey:string|null|undefined=undefined;
+     let scanSlot=before.context.slot;
+     for(let page=0;page<8;page++){
+      const pageRes=AccountsV2.parse(await call('getProgramAccountsV2',[program,{encoding:'base64',commitment:'finalized',withContext:true,filters,dataSlice:{offset:0,length:109},limit:5000,...(paginationKey?{paginationKey}:{}) }]));
+      if(pageRes.context?.slot!=null)scanSlot=pageRes.context.slot;
+      collected.push(...pageRes.accounts);
+      if(collected.length>HOLDER_RPC_LIMITS.maxAccounts){reason='TOO_LARGE';throw Error('oversize');}
+      paginationKey=pageRes.paginationKey;
+      if(!paginationKey)break;
+      if(page===7){reason='TOO_LARGE';throw Error('oversize');}
+     }
+     scan={context:{slot:scanSlot},value:collected};
+    }catch(error){
+     const code=(error as {rpcCode?:number}|null)?.rpcCode;
+     if(code!==-32601)throw error;
+     // Endpoint does not support getProgramAccountsV2; fall back cleanly to v1.
+     reason='UNAVAILABLE';
+    }
+   }
+   if(!scan){
+    scan=Accounts.parse(await call('getProgramAccounts',[program,{encoding:'base64',commitment:'finalized',withContext:true,filters,dataSlice:{offset:0,length:109}}]));
+   }
    // The provider's scan index can lag the mint read by a slot or two. Exact supply
    // reconciliation plus the block-time age gate below already bound correctness and
    // freshness, so an older scan slot is not by itself invalid.

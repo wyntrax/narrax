@@ -2,7 +2,7 @@ import {createTransport} from '@/lib/api';
 import {z} from 'zod';
 import {ResearchWalletsSchema,CandidatesSchema,ResearchHealthSchema} from '@/features/research/wallet-research-contracts';
 import {GrantSchema, OkSchema} from '@/lib/schemas';
-import {GrantListSchema, LookupSchema, SettingsSchema, StatsSchema, RuntimeSettingsSchema,DataHealthSchema,IntegrationsSchema,HeliusSchema,HeliusTestSchema,TelegramTestSchema} from './contracts';
+import {GrantListSchema, LookupSchema, SettingsSchema, StatsSchema, RuntimeSettingsSchema,DataHealthSchema,IntegrationsSchema,HeliusSchema,HeliusTestSchema,TelegramTestSchema,CoinGeckoTestSchema} from './contracts';
 
 /** Data health runs several 2,000-token scans and can exceed the default 10s transport timeout. */
 const ADMIN_DATA_HEALTH_TIMEOUT_MS = 25_000;
@@ -38,6 +38,9 @@ export function createAdminApi(getToken: () => Promise<string | null>, base = pr
     testHelius: (values: {rpcUrls?:string[];rpcFallbackUrls?:string[];holderRpcUrls?:string[];holderRpcFallbackUrls?:string[]}) => request('/v1/admin/helius/test', HeliusTestSchema, 'POST', values),
     testTelegram: (chatId?: string, botToken?: string) => request('/v1/admin/integrations/telegram/test', TelegramTestSchema, 'POST', {
       ...(chatId ? {chatId} : {}), ...(botToken ? {botToken} : {}),
+    }),
+    testCoinGecko: (apiKey?: string, baseUrl?: string) => request('/v1/admin/integrations/coingecko/test', CoinGeckoTestSchema, 'POST', {
+      ...(apiKey ? {apiKey} : {}), ...(baseUrl ? {baseUrl} : {}),
     }),
     dataHealth:()=>request('/v1/admin/data-health',DataHealthSchema,'GET',undefined,true,undefined,ADMIN_DATA_HEALTH_TIMEOUT_MS),
     checkPrivy: (appId: string, verificationKey: string) => request('/v1/admin/runtime-settings/check-privy', OkSchema, 'POST', {appId, verificationKey}),

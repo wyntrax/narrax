@@ -80,19 +80,22 @@ export function createHeliusRuntime(
   };
 
   const key = (settings: HeliusSettings, suffix = '') =>
-    `${suffix}|${settings.rpcUrls.value.join('\n')}|${settings.rpcFallbackUrls.value.join('\n')}`;
+    `${settings.plan.value}|${suffix}|${settings.rpcUrls.value.join('\n')}|${settings.rpcFallbackUrls.value.join('\n')}`;
+  const cooldownFor = (settings: HeliusSettings) => settings.plan.value === 'developer' ? 60_000 : undefined;
 
   return {
     read,
     invalidate,
     async rpc(timeoutMs = 15_000) {
       const settings = await read(), cacheKey = key(settings, String(timeoutMs));
-      if (rpcCache?.key !== cacheKey) rpcCache = { key: cacheKey, value: makeHeliusRpcPool(settings.rpcUrls.value, settings.rpcFallbackUrls.value, { timeoutMs, ...(opts.fetch ? { fetch: opts.fetch } : {}) }) };
+      const cooldownMs = cooldownFor(settings);
+      if (rpcCache?.key !== cacheKey) rpcCache = { key: cacheKey, value: makeHeliusRpcPool(settings.rpcUrls.value, settings.rpcFallbackUrls.value, { timeoutMs, ...(cooldownMs ? { cooldownMs } : {}), ...(opts.fetch ? { fetch: opts.fetch } : {}) }) };
       return rpcCache.value;
     },
     async rpcTiers(timeoutMs = 15_000) {
       const settings = await read(), cacheKey = key(settings, String(timeoutMs));
-      if (tierCache?.key !== cacheKey) tierCache = { key: cacheKey, value: makeHeliusRpcTiers(settings.rpcUrls.value, settings.rpcFallbackUrls.value, { timeoutMs, ...(opts.fetch ? { fetch: opts.fetch } : {}) }) };
+      const cooldownMs = cooldownFor(settings);
+      if (tierCache?.key !== cacheKey) tierCache = { key: cacheKey, value: makeHeliusRpcTiers(settings.rpcUrls.value, settings.rpcFallbackUrls.value, { timeoutMs, ...(cooldownMs ? { cooldownMs } : {}), ...(opts.fetch ? { fetch: opts.fetch } : {}) }) };
       return tierCache.value;
     },
     async metadataSource() {
@@ -111,14 +114,19 @@ export function createHeliusRuntime(
         holderFallback: settings.holderRpcFallbackUrls.value,
       });
       if (!endpoints) return null;
-      const cacheKey = `${endpoints.primary.join('\n')}||${endpoints.fallback.join('\n')}`;
+      const isDev = settings.plan.value === 'developer';
+      const cacheKey = `${settings.plan.value}||${endpoints.primary.join('\n')}||${endpoints.fallback.join('\n')}`;
       if (holderCache?.key !== cacheKey) {
-        const sourceOpts = opts.fetch ? { fetch: opts.fetch } : {};
+        const sourceOpts = {
+          ...(opts.fetch ? { fetch: opts.fetch } : {}),
+          ...(isDev ? { minIntervalMs: 100, useV2: true } : {}),
+        };
         holderCache = {
           key: cacheKey,
           value: makePooledHolderSource(
             endpoints.primary.map(url => makeHolderRpcSource(url, sourceOpts)),
             endpoints.fallback.map(url => makeHolderRpcSource(url, sourceOpts)),
+            ...(isDev ? [{ cooldownMs: 60_000 }] : []),
           ),
         };
       }
@@ -126,8 +134,9 @@ export function createHeliusRuntime(
     },
     async apiPool() {
       const settings = await read();
-      const cacheKey = settings.apiKeys.value.join('\n');
-      if (apiKeyCache?.key !== cacheKey) apiKeyCache = { key: cacheKey, value: makeHeliusApiKeyPool(settings.apiKeys.value, { now }) };
+      const cooldownMs = cooldownFor(settings);
+      const cacheKey = `${settings.plan.value}|${settings.apiKeys.value.join('\n')}`;
+      if (apiKeyCache?.key !== cacheKey) apiKeyCache = { key: cacheKey, value: makeHeliusApiKeyPool(settings.apiKeys.value, { now, ...(cooldownMs ? { cooldownMs } : {}) }) };
       return apiKeyCache.value;
     },
   };

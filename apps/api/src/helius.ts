@@ -72,6 +72,7 @@ export function registerHeliusRoutes(app: FastifyInstance, deps: HeliusDeps): vo
     const pool = (value: { value: string[]; source: 'database' | 'environment' | 'default' }) =>
       ({ configured: value.value.length, source: value.source });
     return {
+      plan: effective.plan,
       rpcUrls: pool(effective.rpcUrls),
       rpcFallbackUrls: pool(effective.rpcFallbackUrls),
       apiKey: { configured: effective.apiKeys.value.length > 0, source: effective.apiKeys.source },
