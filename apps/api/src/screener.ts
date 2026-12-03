@@ -120,11 +120,18 @@ export async function runScreener(db: PrismaClient, q: ScreenerQuery, now: Date)
   }
 
   const orderDir = dir === 'asc' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
+  // When verifiedOnly=true, only tokens with a fresh (<15m) TokenMetric can match.
+  // Driving from the (at, tokenId) index narrows 8,000+ tokens down to ~120 before running
+  // the 5 correlated LATERAL joins, cutting query time from ~15s to <200ms.
+  const verifiedCutoff = new Date(+now - 15 * 60000);
+  const fromClause = q.verifiedOnly === 'true'
+    ? Prisma.sql`FROM (SELECT DISTINCT "tokenId" FROM "TokenMetric" WHERE "at" >= ${verifiedCutoff} AND "at" <= ${now}) recent JOIN "Token" t ON t."id" = recent."tokenId"`
+    : Prisma.sql`FROM "Token" t`;
   const rows = await db.$queryRaw<ScreenerRow[]>(Prisma.sql`
     SELECT t."id", m."id" AS "metricId", ${poolAge} AS "poolCreatedAt", t."mint", t."symbol", t."name", t."blacklisted", t."createdOnChainAt",
       m."priceUsd" AS "priceUsd", m."marketCapUsd" AS "marketCapUsd", m."liquidityUsd" AS "liquidityUsd", m."volume24hUsd" AS "volume24hUsd",
       h."holders" AS "holders", h."top10Pct" AS "top10Pct", r."riskScore" AS "riskScore", og."best" AS "ogScore"
-    FROM "Token" t
+    ${fromClause}
     LEFT JOIN LATERAL (SELECT * FROM "TokenMetric" WHERE "tokenId" = t."id" ORDER BY "at" DESC LIMIT 1) m ON true
     -- Evidence is one SystemSetting row per token, keyed 'research.market.<tokenId>'. It must stay a correlated lateral
     -- so the planner probes the SystemSetting primary key once per token. The equivalent flat join

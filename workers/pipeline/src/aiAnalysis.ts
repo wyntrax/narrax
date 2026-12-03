@@ -156,7 +156,9 @@ export async function runAiAnalysis(db: PrismaClient, deps: { llm: LlmProvider |
       ...(opts.opportunityIds
         ? { id: { in: opts.opportunityIds } }
         : {
-            createdAt: { gte: new Date(now.getTime() - (opts.maxAgeMinutes ?? 60) * 60_000) },
+            // 6h default window so newly enriched opportunities (whose price/holder evidence
+            // arrives after initial creation) are still picked up by scheduled AI analysis.
+            createdAt: { gte: new Date(now.getTime() - (opts.maxAgeMinutes ?? 360) * 60_000) },
             token: { blacklisted: false, marketQuoteFailures: { lt: 2 }, metrics: { some: { priceUsd: { gt: 0 } } } },
           }),
       score: { gte: opts.minScore ?? 50 }, analyses: { none: {} },

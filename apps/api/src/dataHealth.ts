@@ -1,8 +1,11 @@
 import {z} from 'zod';
 import type {Prisma,PrismaClient} from '@narra/database';
 import {QUEUE_NAMES,type QueueCounts,type QueueHealth} from '@narra/queue';
+import {effectiveIntegrations,INTEGRATION_SETTING_KEYS} from '@narra/shared';
 import {aiEnabled,loadAiConfig,tokensUsedToday,researchCoverage,readSocialPriority,MARKET_DATA_LIMITS} from '@narra/worker-pipeline';
 import {marketEvidence,marketTokenImage,observation} from './marketEvidence';
+
+const COINGECKO_SETTING_KEYS=INTEGRATION_SETTING_KEYS.filter(k=>k.startsWith('integrations.coingecko.'));
 
 const Receipt=z.object({at:z.string().datetime(),items:z.number().int().positive(),parsed:z.number().int().nonnegative(),queued:z.number().int().nonnegative(),skipped:z.number().int().nonnegative()});
 const Sync=z.object({at:z.string().datetime(),action:z.string(),webhookActive:z.boolean().nullable(),desired:z.number().int().nonnegative(),error:z.string().optional()});
@@ -48,7 +51,7 @@ export async function dataHealth(db:PrismaClient,ports:HealthPorts,now:Date){
  const webhookConfigured=typeof ports.webhookConfigured==='function'?await ports.webhookConfigured():ports.webhookConfigured;
  const marketScope:Prisma.TokenWhereInput={blacklisted:false,OR:[{narratives:{some:{narrative:{stage:{not:'DEAD'}}}}},{id:{in:socialIds}}]};
  const [settings,wallets,walletCount,profileCount,lastTrade,trades30d,tokenCount,tokens,unknownNames,candidateCount,belowThreshold,expiredCount,cfg,aiOn,used]=await Promise.all([
-  db.systemSetting.findMany({where:{key:{in:['health.walletWebhook.receipt','wallets.syncStatus']}}}),
+  db.systemSetting.findMany({where:{key:{in:['health.walletWebhook.receipt','wallets.syncStatus',...COINGECKO_SETTING_KEYS]}}}),
   db.trackedWallet.findMany({where:{active:true},take:SCAN_LIMIT,orderBy:{id:'asc'},select:{id:true}}),
   db.trackedWallet.count({where:{active:true}}),db.walletProfile.count({where:{wallet:{active:true}}}),
   db.walletTrade.findFirst({where:{wallet:{active:true},at:{lte:now}},orderBy:{at:'desc'},select:{at:true}}),
@@ -143,7 +146,9 @@ export async function dataHealth(db:PrismaClient,ports:HealthPorts,now:Date){
    const ingestionState=ingestion?.state==='ERROR'?'ERROR':!ingestionAt||ingestionCounters?.providerErrors===undefined?'UNKNOWN':ingestionCounters.providerErrors>0?'WARNING':elapsed(ingestionAt,now)!>35*60?'STALE':'OK';
    const collectors=[...resolutionCollectors,{stage:'narrative-ingestion' as const,state:ingestionState,lastRecordedAt:ingestionAt,ageSeconds:elapsed(ingestionAt,now),maxAgeSeconds:35*60,counters:ingestionCounters}];
   const lastMarket=collectors.find(c=>c.stage==='market');
-  const budgets={priceTokensPerRun:MARKET_DATA_LIMITS.maxTokensPerRun,infoCallsPerRun:MARKET_DATA_LIMITS.maxInfoCallsPerRun,lastPriceTokens:lastMarket?.counters?.tokensConsidered??null,lastInfoCalls:lastMarket?.counters?.infoCalls??null};
+  const cg=effectiveIntegrations(settings).coingecko;
+  const infoCallsPerRun=cg.enabled.value&&cg.apiKey.value?cg.maxInfoCallsPerRun.value:MARKET_DATA_LIMITS.maxInfoCallsPerRun;
+  const budgets={priceTokensPerRun:MARKET_DATA_LIMITS.maxTokensPerRun,infoCallsPerRun,lastPriceTokens:lastMarket?.counters?.tokensConsidered??null,lastInfoCalls:lastMarket?.counters?.infoCalls??null};
   return {
     checkedAt:now.toISOString(),issues,queues,coverage,collectors,budgets,
   webhook:{configured:webhookConfigured??null,lastReceipt:validReceipt,sync:validSync?{at:validSync.at,action:validSync.action,active:validSync.webhookActive,desired:validSync.desired,hasError:!!validSync.error}:null},
