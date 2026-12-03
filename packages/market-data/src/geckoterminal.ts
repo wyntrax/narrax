@@ -11,6 +11,9 @@ import { MarketDataError, USDC_MINT, WSOL_MINT, type LaunchSource, type NewPool,
  * holder lookups from spending the whole run on throttling.
  */
 export const GECKO_MIN_INTERVAL_MS = 15_000;
+/** Default pacing for CoinGecko Pro / Analyst Onchain API (500 req/min, 500k credits/mo). */
+export const GECKO_PRO_MIN_INTERVAL_MS = 1_200;
+export const GECKO_PRO_BASE_URL = 'https://pro-api.coingecko.com/api/v3/onchain';
 
 const InfoBody = z.object({
   data: z.object({
@@ -56,26 +59,47 @@ export function parseAuthority(v: string | null | undefined): boolean | null {
   return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s) ? true : null;
 }
 
-export interface GeckoOptions extends HttpOptions { baseUrl?: string }
+export interface GeckoOptions extends HttpOptions {
+  baseUrl?: string;
+  /** CoinGecko Pro / Analyst API key (`x-cg-pro-api-key`). Routes to CoinGecko Onchain API when set. */
+  apiKey?: string;
+  /** Override per-request spacing (ms). Defaults to 1.2s with an API key or 15s on the public endpoint. */
+  minIntervalMs?: number;
+}
 
 /**
- * Token metadata, holder count and concentration, and newly created pools from the public GeckoTerminal API (no key).
+ * Token metadata, holder count and concentration, and newly created pools from GeckoTerminal
+ * (public free API, or CoinGecko Pro / Analyst Onchain API when `apiKey` is provided).
  * The holder fields are marked beta by the provider, and the top-10 share is of total supply, so it can include
  * liquidity pool and exchange accounts and may overstate concentration. Treat both as estimates.
  * Response shapes come from the public docs; confirm against one real response before relying on them.
  */
 export class GeckoTerminalSource implements TokenInfoSource, LaunchSource {
-  readonly name = 'geckoterminal';
+  readonly name: string;
   private readonly baseUrl: string;
+  private readonly apiKey: string | null;
   private readonly limiter: RateLimiter;
   constructor(private readonly opts: GeckoOptions = {}) {
-    const base = (opts.baseUrl || 'https://api.geckoterminal.com/api/v2').replace(/\/$/, '');
-    // Operators commonly supply the public origin; its API is under /api/v2, not the website root.
-    this.baseUrl = base === 'https://api.geckoterminal.com' ? `${base}/api/v2` : base;
-    this.limiter = opts.limiter ?? new RateLimiter(GECKO_MIN_INTERVAL_MS);
+    const key = opts.apiKey?.trim() || null;
+    this.apiKey = key;
+    this.name = key ? 'coingecko-onchain' : 'geckoterminal';
+    const rawBase = (opts.baseUrl || (key ? GECKO_PRO_BASE_URL : 'https://api.geckoterminal.com/api/v2')).replace(/\/$/, '');
+    // Operators commonly supply the public origin; normalize root origins to their versioned API paths.
+    if (rawBase === 'https://api.geckoterminal.com') {
+      this.baseUrl = `${rawBase}/api/v2`;
+    } else if (rawBase === 'https://pro-api.coingecko.com') {
+      this.baseUrl = `${rawBase}/api/v3/onchain`;
+    } else {
+      this.baseUrl = rawBase;
+    }
+    const interval = opts.minIntervalMs ?? (key ? GECKO_PRO_MIN_INTERVAL_MS : GECKO_MIN_INTERVAL_MS);
+    this.limiter = opts.limiter ?? new RateLimiter(interval);
   }
   private get http(): HttpOptions {
-    return { ...this.opts, limiter: this.limiter, headers: { accept: 'application/json;version=20230302', ...this.opts.headers } };
+    const authHeaders: Record<string, string> = this.apiKey
+      ? { accept: 'application/json', 'x-cg-pro-api-key': this.apiKey }
+      : { accept: 'application/json;version=20230302' };
+    return { ...this.opts, limiter: this.limiter, headers: { ...authHeaders, ...this.opts.headers } };
   }
 
   async getTokenInfo(mint: string): Promise<TokenInfo | null> {

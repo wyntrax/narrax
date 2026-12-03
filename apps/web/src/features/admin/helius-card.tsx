@@ -30,13 +30,14 @@ export function HeliusCard({api,queryKey}:{api:AdminApi;queryKey:readonly unknow
 
 export function HeliusForm({api,initial}:{api:AdminApi;initial:Helius}) {
  const t=useTranslations('workspace.helius');
- const [baseline,setBaseline]=useState(initial),[pools,setPools]=useState(emptyPools),
+ const [baseline,setBaseline]=useState(initial),[plan,setPlan]=useState<'free'|'developer'>(initial.plan?.value??'free'),[pools,setPools]=useState(emptyPools),
   [apiKey,setApiKey]=useState(''),[webhookSecret,setWebhookSecret]=useState(''),
   [webhookUrl,setWebhookUrl]=useState(initial.webhookUrl.value??''),[reason,setReason]=useState('');
  const reset=()=>{save.reset();test.reset();};
  const setPool=(name:PoolName,value:string)=>{reset();setPools(current=>({...current,[name]:value}));};
  const changedPayload=()=>{
   const payload:Record<string,unknown>={};
+  if(plan!==(baseline.plan?.value??'free'))payload['integrations.helius.plan']=plan;
   for(const name of Object.keys(poolKeys) as PoolName[]){const urls=lines(pools[name]);if(urls.length)payload[poolKeys[name]]=urls;}
   const keys=lines(apiKey);
   if(keys.length)payload['integrations.helius.api_keys']=keys;
@@ -48,7 +49,7 @@ export function HeliusForm({api,initial}:{api:AdminApi;initial:Helius}) {
  const parsed=HeliusSettingsInput.safeParse(payload);
  const changed=Object.keys(payload).length>0;
  const valid=parsed.success&&changed&&!!reason.trim();
- const save=useMutation({mutationFn:()=>api.saveHelius(payload,reason.trim()),onSuccess:next=>{setBaseline(next);setPools(emptyPools);setApiKey('');setWebhookSecret('');setWebhookUrl(next.webhookUrl.value??'');setReason('');}});
+ const save=useMutation({mutationFn:()=>api.saveHelius(payload,reason.trim()),onSuccess:next=>{setBaseline(next);setPlan(next.plan?.value??'free');setPools(emptyPools);setApiKey('');setWebhookSecret('');setWebhookUrl(next.webhookUrl.value??'');setReason('');}});
  const test=useMutation({mutationFn:()=>{
   const entered:{rpcUrls?:string[];rpcFallbackUrls?:string[];holderRpcUrls?:string[];holderRpcFallbackUrls?:string[]}={};
   for(const name of Object.keys(poolKeys) as PoolName[]){const urls=lines(pools[name]);if(urls.length)entered[name]=urls;}
@@ -78,6 +79,14 @@ export function HeliusForm({api,initial}:{api:AdminApi;initial:Helius}) {
    <span className={`admin-badge ${baseline.ready.rpc?'admin-active':'admin-expired'}`}>{t('readyRpc')}: {baseline.ready.rpc?t('yes'):t('no')}</span>
    <span className={`admin-badge ${baseline.ready.holder?'admin-active':'admin-expired'}`}>{t('readyHolder')}: {baseline.ready.holder?t('yes'):t('no')}</span>
    <span className={`admin-badge ${baseline.ready.webhook?'admin-active':'admin-expired'}`}>{t('readyWebhook')}: {baseline.ready.webhook?t('yes'):t('no')}</span>
+  </div>
+  <div className="admin-field">
+   <label htmlFor="helius-plan">{t('plan')}</label>
+   <select id="helius-plan" value={plan} onChange={event=>{reset();setPlan(event.target.value==='developer'?'developer':'free');}}>
+    <option value="free">{t('planFree')}</option>
+    <option value="developer">{t('planDeveloper')}</option>
+   </select>
+   <small>{t('planHelp')} · {t('source')}: {source(baseline.plan?.source??'default')}</small>
   </div>
   {poolField('rpcUrls','helius-rpc-urls',t('rpcUrls'),t('rpcUrlsHelp'),baseline.rpcUrls)}
   {poolField('rpcFallbackUrls','helius-rpc-fallback-urls',t('rpcFallbackUrls'),t('rpcFallbackUrlsHelp'),baseline.rpcFallbackUrls)}

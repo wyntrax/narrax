@@ -58,7 +58,28 @@ describe('integration settings',()=>{
   expect(IntegrationSettingsInput.safeParse({'integrations.telegram.chat_id':'https://evil.example'}).success).toBe(false);
   expect(IntegrationSettingsInput.safeParse({'integrations.telegram.max_per_run':21}).success).toBe(false);
   expect(IntegrationSettingsInput.safeParse({'integrations.telegram.api_key':'x'}).success).toBe(false);
-  expect(['integrations.telegram.bot_token','integrations.treg.token'].every(isSecretIntegrationKey)).toBe(true);
+  expect(['integrations.telegram.bot_token','integrations.treg.token','integrations.coingecko.api_key'].every(isSecretIntegrationKey)).toBe(true);
   expect(isSecretIntegrationKey('integrations.telegram.chat_id')).toBe(false);
+  expect(isSecretIntegrationKey('integrations.coingecko.base_url')).toBe(false);
+ });
+ it('resolves CoinGecko Analyst settings from database over environment with safe defaults',()=>{
+  const envOnly=effectiveIntegrations([],{COINGECKO_API_KEY:'CG-env-key',COINGECKO_MAX_INFO_CALLS_PER_RUN:'55'});
+  expect(envOnly.coingecko.enabled).toEqual({value:true,source:'environment'});
+  expect(envOnly.coingecko.apiKey).toEqual({value:'CG-env-key',source:'environment'});
+  expect(envOnly.coingecko.baseUrl).toEqual({value:'https://pro-api.coingecko.com/api/v3/onchain',source:'default'});
+  expect(envOnly.coingecko.minIntervalMs).toEqual({value:1200,source:'default'});
+  expect(envOnly.coingecko.maxInfoCallsPerRun).toEqual({value:55,source:'environment'});
+  const dbWins=effectiveIntegrations([
+   {key:'integrations.coingecko.enabled',value:false},
+   {key:'integrations.coingecko.api_key',value:'CG-db-key'},
+   {key:'integrations.coingecko.min_interval_ms',value:800},
+   {key:'integrations.coingecko.max_info_calls_per_run',value:60},
+  ],{COINGECKO_API_KEY:'CG-env-key'});
+  expect(dbWins.coingecko.enabled).toEqual({value:false,source:'database'});
+  expect(dbWins.coingecko.apiKey).toEqual({value:'CG-db-key',source:'database'});
+  expect(dbWins.coingecko.minIntervalMs).toEqual({value:800,source:'database'});
+  expect(dbWins.coingecko.maxInfoCallsPerRun).toEqual({value:60,source:'database'});
+  expect(IntegrationSettingsInput.safeParse({'integrations.coingecko.min_interval_ms':100}).success).toBe(false);
+  expect(IntegrationSettingsInput.safeParse({'integrations.coingecko.max_info_calls_per_run':121}).success).toBe(false);
  });
 });

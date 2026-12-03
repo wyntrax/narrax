@@ -2,6 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Prisma, PrismaClient } from '@narra/database';
 import {
+  COINGECKO_ONCHAIN_DEFAULT_URL,
+  CoinGeckoApiKey,
+  CoinGeckoBaseUrl,
   effectiveIntegrations,
   INTEGRATION_SETTING_KEYS,
   IntegrationSettingsInput,
@@ -20,11 +23,17 @@ const TestBody = z.object({
   chatId: TelegramChatId.optional(),
   botToken: TelegramBotToken.optional(),
 }).strict();
+const CoinGeckoTestBody = z.object({
+  apiKey: CoinGeckoApiKey.optional(),
+  baseUrl: CoinGeckoBaseUrl.optional(),
+}).strict();
 
 export type TelegramTestSender = (input: { chatId: string; token: string }, text: string) => Promise<TelegramSendResult>;
 
 export interface IntegrationDeps extends Pick<AccountDeps, 'db' | 'verifier'> {
   telegramSend?: TelegramTestSender;
+  /** Injected in tests so CoinGecko probe never leaves the process. */
+  fetch?: typeof fetch;
   /** Environment fallback. Defaults to process.env; tests set it so a developer's shell cannot change a result. */
   env?: Record<string, string | undefined>;
 }
@@ -82,6 +91,13 @@ export function registerIntegrationRoutes(app: FastifyInstance, deps: Integratio
         apiKey: { configured: !!effective.wyntrax.apiKey.value, source: effective.wyntrax.apiKey.source },
         creatorId: { value: effective.wyntrax.creatorId.value || null, source: effective.wyntrax.creatorId.source },
       },
+      coingecko: {
+        enabled: effective.coingecko.enabled,
+        apiKey: { configured: !!effective.coingecko.apiKey.value, source: effective.coingecko.apiKey.source },
+        baseUrl: { value: effective.coingecko.baseUrl.value || null, source: effective.coingecko.baseUrl.source },
+        minIntervalMs: effective.coingecko.minIntervalMs,
+        maxInfoCallsPerRun: effective.coingecko.maxInfoCallsPerRun,
+      },
       invalid: effective.invalid,
     };
   }
@@ -111,6 +127,10 @@ export function registerIntegrationRoutes(app: FastifyInstance, deps: Integratio
     if (settings['integrations.wyntrax.enabled'] === true) {
       const apiKey = settings['integrations.wyntrax.api_key'] ?? effective.wyntrax.apiKey.value;
       if (!apiKey) return bad(reply, 'WYNTRAX_KEY_REQUIRED');
+    }
+    if (settings['integrations.coingecko.enabled'] === true) {
+      const apiKey = settings['integrations.coingecko.api_key'] ?? effective.coingecko.apiKey.value;
+      if (!apiKey) return bad(reply, 'COINGECKO_KEY_REQUIRED');
     }
 
     const writes: Prisma.PrismaPromise<unknown>[] = [];
@@ -156,5 +176,34 @@ export function registerIntegrationRoutes(app: FastifyInstance, deps: Integratio
     if (!result.ok) return reply.code(502).send({ error: 'TELEGRAM_TEST_FAILED', description: result.description ?? 'Telegram rejected the message' });
     await db.auditLog.create({ data: { userId: req.userId!, action: 'integration.telegram_tested', detail: { chatId } } });
     return { ok: true, ...(result.messageId ? { messageId: result.messageId } : {}) };
+  });
+
+  // Probes the CoinGecko Pro / Analyst Onchain API using the entered key or effective saved key.
+  // Never saves anything and never returns the key.
+  app.post('/v1/admin/integrations/coingecko/test', testOpts, async (req, reply) => {
+    const body = CoinGeckoTestBody.safeParse(req.body ?? {});
+    if (!body.success) return bad(reply);
+    const effective = effectiveIntegrations(await rows(), env).coingecko;
+    const apiKey = body.data.apiKey ?? effective.apiKey.value;
+    const rawBase = (body.data.baseUrl || effective.baseUrl.value || COINGECKO_ONCHAIN_DEFAULT_URL).replace(/\/$/, '');
+    const baseUrl = rawBase === 'https://pro-api.coingecko.com' ? `${rawBase}/api/v3/onchain` : rawBase;
+    if (!apiKey) return bad(reply, 'COINGECKO_KEY_REQUIRED');
+    const started = Date.now();
+    try {
+      const res = await (deps.fetch ?? fetch)(`${baseUrl}/networks/solana/new_pools?page=1`, {
+        headers: { accept: 'application/json', 'x-cg-pro-api-key': apiKey },
+        signal: AbortSignal.timeout(10_000),
+      });
+      const latencyMs = Date.now() - started;
+      if (res.status === 401 || res.status === 403) return reply.code(502).send({ error: 'COINGECKO_UNAUTHORIZED', status: res.status, latencyMs });
+      if (res.status === 429) return reply.code(502).send({ error: 'COINGECKO_RATE_LIMITED', status: res.status, latencyMs });
+      if (!res.ok) return reply.code(502).send({ error: 'COINGECKO_TEST_FAILED', status: res.status, latencyMs });
+      const json = await res.json().catch(() => null) as { data?: unknown } | null;
+      if (!json || !Array.isArray(json.data)) return reply.code(502).send({ error: 'COINGECKO_TEST_FAILED', latencyMs });
+      await db.auditLog.create({ data: { userId: req.userId!, action: 'integration.coingecko_tested', detail: { baseUrl, latencyMs } } });
+      return { ok: true, latencyMs, pools: json.data.length };
+    } catch {
+      return reply.code(502).send({ error: 'COINGECKO_TEST_FAILED', latencyMs: Date.now() - started });
+    }
   });
 }

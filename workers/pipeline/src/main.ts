@@ -22,7 +22,7 @@ import { makeRadarSafetySource } from './radarSafetyEvidence';
 import { makeLaunchEvidenceSource } from './launchEvidence';
 import { makeTradeabilitySource } from './tradeabilityEvidence';
 import { deliverEarlyRadarTelegram, telegramConfigFromSettings, TelegramBotApiTransport } from './telegram';
-import { tregConfigFromSettings } from './integrationSettings';
+import { coingeckoConfigFromSettings, tregConfigFromSettings } from './integrationSettings';
 import {refreshRadarHolders} from './holderFallback';
 import {deliverTelegramFeedHealth} from './telegramHealth';
 import { syncWyntraxHoldings } from './wyntraxHoldings';
@@ -76,16 +76,41 @@ async function main(): Promise<void> {
   if (!startupTelegram) console.log('telegram delivery off: set the bot token and group chat on the admin page or in TELEGRAM_*');
   else console.log(`telegram delivery on: chat ${startupTelegram.chatId}`);
 
-  // Market data comes from free public APIs that need no key. Set MARKET_DATA_ENABLED=false to turn the job off.
-  // With it off, no prices, holders or risk rows are written, so token resolution ranks nothing (fail closed).
+  // Market data comes from free public APIs by default, or CoinGecko Analyst Pro Onchain API when enabled in Admin.
+  // With MARKET_DATA_ENABLED=false, no prices, holders or risk rows are written, so token resolution ranks nothing (fail closed).
   const marketEnabled = process.env.MARKET_DATA_ENABLED !== 'false';
-  const gecko = new GeckoTerminalSource({ baseUrl: process.env.GECKOTERMINAL_BASE_URL });
+  const freeGecko = new GeckoTerminalSource({ baseUrl: process.env.GECKOTERMINAL_BASE_URL });
+  let cachedProGecko: { key: string; source: GeckoTerminalSource; maxInfoCallsPerRun: number } | null = null;
+  const geckoFor = async (): Promise<{ source: GeckoTerminalSource; maxInfoCalls?: number }> => {
+    const cg = await coingeckoConfigFromSettings(db).catch(() => null);
+    if (!cg) return { source: freeGecko };
+    const cacheKey = `${cg.apiKey}|${cg.baseUrl}|${cg.minIntervalMs}`;
+    if (cachedProGecko?.key !== cacheKey) {
+      cachedProGecko = {
+        key: cacheKey,
+        source: new GeckoTerminalSource({ apiKey: cg.apiKey, baseUrl: cg.baseUrl, minIntervalMs: cg.minIntervalMs }),
+        maxInfoCallsPerRun: cg.maxInfoCallsPerRun,
+      };
+    } else {
+      cachedProGecko.maxInfoCallsPerRun = cg.maxInfoCallsPerRun;
+    }
+    return { source: cachedProGecko.source, maxInfoCalls: cachedProGecko.maxInfoCallsPerRun };
+  };
   const quotes = new DexScreenerSource({ baseUrl: process.env.DEXSCREENER_BASE_URL });
   const marketDepsFor = async () => {
     if (!marketEnabled) return null;
-    const metadata = combinedMetadataSource(await helius.metadataSource(), jupiterMetadataSource());
-    const rpc = await helius.rpc(15_000);
-    return { holderFallback: await helius.holderSource(), metadata, quotes, info: gecko, launches: gecko, developerHoldings: rpc ? makeDeveloperHoldingSource(db, rpc) : null, launchEvidence: rpc ? makeLaunchEvidenceSource(db, rpc) : null };
+    const [metadata, rpc, holderFallback, geckoCfg] = await Promise.all([
+      helius.metadataSource().then((m) => combinedMetadataSource(m, jupiterMetadataSource())),
+      helius.rpc(15_000),
+      helius.holderSource(),
+      geckoFor(),
+    ]);
+    return {
+      holderFallback, metadata, quotes, info: geckoCfg.source, launches: geckoCfg.source,
+      developerHoldings: rpc ? makeDeveloperHoldingSource(db, rpc) : null,
+      launchEvidence: rpc ? makeLaunchEvidenceSource(db, rpc) : null,
+      maxInfoCalls: geckoCfg.maxInfoCalls,
+    };
   };
   // Bounded public RugCheck lookups for early-radar candidates only. Missing/failed data stays UNKNOWN.
   const radarSafety = marketEnabled ? makeRadarSafetySource(db) : null;
@@ -147,12 +172,13 @@ async function main(): Promise<void> {
     // One recompute at a time: it rewrites profiles, clusters and consensus together.
     new Worker(QUEUE_NAMES.walletIntelligence, async () => {
       const research = process.env.SMART_MONEY_RESEARCH_ENABLED === 'true';
-      const apiPool = await helius.apiPool();
+      const [apiPool, heliusSettings] = await Promise.all([helius.apiPool(), helius.read()]);
       const historyEnabled = process.env.SMART_MONEY_HISTORY_ENABLED === 'true', providerConfigured = !!apiPool;
       const intake = historyEnabled && providerConfigured ? await intakeEmergingWallets(db) : null;
       const reactivation = historyEnabled && providerConfigured ? await reactivateProvenWallets(db) : null;
       if (intake?.added || reactivation?.reactivated) await queues.requestWalletSync();
-      const history = historyEnabled && apiPool ? await refreshResearchHistory(db, apiPool) : null;
+      const historyOpts = heliusSettings.plan.value === 'developer' ? { maxPages: 6, walletsPerKey: 5 } : undefined;
+      const history = historyEnabled && apiPool ? await refreshResearchHistory(db, apiPool, undefined, undefined, historyOpts) : null;
       const intelligence = await recomputeWalletIntelligence(db);
       const pipeline = { checkedAt: new Date().toISOString(), historyEnabled, providerConfigured, intakeAdded: intake?.added ?? 0,
         intakeReactivated: reactivation?.reactivated ?? 0, intakeEvicted: reactivation?.evicted ?? 0,
@@ -178,15 +204,26 @@ async function main(): Promise<void> {
     // One refresh at a time: the sources are rate limited per process.
     new Worker(QUEUE_NAMES.marketData, async () => {
       const deps = await marketDepsFor();
-      return deps ? JSON.stringify(await refreshMarketData(db, deps)) : 'disabled';
+      if (!deps) return 'disabled';
+      const settings = await helius.read();
+      const holderBudget = settings.plan.value === 'developer' && !process.env.HOLDER_RPC_FALLBACK_PER_RUN
+        ? { perRun: 8, deadlineMs: 30_000 }
+        : undefined;
+      return JSON.stringify(await refreshMarketData(db, deps, undefined, {
+        ...(deps.maxInfoCalls ? { maxInfoCalls: deps.maxInfoCalls } : {}),
+        ...(holderBudget ? { holderFallback: holderBudget } : {}),
+      }));
     }, { connection, concurrency: 1 }),
     // Radar-cohort holders need a 60-minute gate, but the market run is already close to its
     // 5-minute schedule. Refresh a few cohort tokens a minute instead of lengthening that run.
     new Worker(QUEUE_NAMES.holderRefresh, async () => {
-      const deps = await marketDepsFor();
+      const [deps, settings] = await Promise.all([marketDepsFor(), helius.read()]);
       const source = deps?.holderFallback ?? null;
       if (!source) return 'disabled';
-      const summary = await refreshRadarHolders(db, source);
+      const cohortOpts = settings.plan.value === 'developer' && !process.env.HOLDER_RPC_COHORT_PER_RUN
+        ? { perRun: 8, deadlineMs: 30_000 }
+        : undefined;
+      const summary = await refreshRadarHolders(db, source, undefined, cohortOpts);
       console.log(JSON.stringify({ msg: 'holder_refresh_complete', ...summary }));
       return JSON.stringify(summary);
     }, { connection, concurrency: 1 }),

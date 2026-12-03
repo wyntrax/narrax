@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@narra/database';
-import type { ParsedTx, SolanaRpc } from '@narra/solana';
+import { RpcError, RpcHttpError, type ParsedTx, type SolanaRpc } from '@narra/solana';
 import { isSolanaAddress } from '@narra/shared';
 import { oldestSignatures } from './walletFunding';
 
@@ -10,7 +10,10 @@ export interface DeveloperHolding {
   source: 'INITIAL_MINT_AUTHORITY';
 }
 export interface DeveloperHoldingSource { getHolding(mint: string): Promise<DeveloperHolding | null> }
-type Rpc = Pick<SolanaRpc, 'getSignaturesForAddress' | 'getParsedTransaction' | 'getTokenSupplyRaw' | 'getTokenBaseUnits'>;
+type Rpc = Pick<SolanaRpc, 'getSignaturesForAddress' | 'getParsedTransaction' | 'getTokenSupplyRaw' | 'getTokenBaseUnits'> & Partial<Pick<SolanaRpc, 'getTransactionsForAddress'>>;
+
+const isUnsupportedIndexedMethod = (error: unknown): boolean =>
+  error instanceof RpcError && !(error instanceof RpcHttpError) && /not found|unsupported|does not exist/i.test(error.message);
 
 /** Original issuing wallet, not a guessed fee payer. PDA authorities and unrelated signers are deliberately excluded. */
 export function initialIssuingWallet(tx: ParsedTx, mint: string): string | null {
@@ -36,11 +39,26 @@ export function makeDeveloperHoldingSource(db: PrismaClient, rpc: Rpc): Develope
     let wallet = cache?.wallet, signature = cache?.signature;
     if (!wallet || !signature) {
       if (cache?.checkedAt && Date.now() - Date.parse(cache.checkedAt) < 86_400_000) return null;
-      const { oldestFirst, complete } = await oldestSignatures(rpc, mint, 2, 1000);
-      if (complete) for (const sig of oldestFirst.slice(0, 10)) {
-        const tx = await rpc.getParsedTransaction(sig);
-        const found = tx && initialIssuingWallet(tx, mint);
-        if (found) { wallet = found; signature = sig; break; }
+      let usedIndexed = false;
+      if (typeof rpc.getTransactionsForAddress === 'function') {
+        try {
+          const page = await rpc.getTransactionsForAddress(mint, { sortOrder: 'asc', limit: 10, status: 'succeeded' });
+          for (const tx of page.data) {
+            const found = initialIssuingWallet(tx, mint);
+            if (found) { wallet = found; signature = tx.transaction.signatures?.[0] ?? ''; break; }
+          }
+          usedIndexed = true;
+        } catch (error) {
+          if (!isUnsupportedIndexedMethod(error)) throw error;
+        }
+      }
+      if (!usedIndexed) {
+        const { oldestFirst, complete } = await oldestSignatures(rpc, mint, 2, 1000);
+        if (complete) for (const sig of oldestFirst.slice(0, 10)) {
+          const tx = await rpc.getParsedTransaction(sig);
+          const found = tx && initialIssuingWallet(tx, mint);
+          if (found) { wallet = found; signature = sig; break; }
+        }
       }
       const value = { wallet: wallet ?? null, signature: signature ?? null, source: 'INITIAL_MINT_AUTHORITY', checkedAt: new Date().toISOString() };
       await db.systemSetting.upsert({ where: { key }, create: { key, value }, update: { value } });

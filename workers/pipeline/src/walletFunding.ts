@@ -1,8 +1,11 @@
 import type { PrismaClient } from '@narra/database';
 import { buildFundingGraph } from '@narra/smart-money';
-import { firstFunding, type SolanaRpc } from '@narra/solana';
+import { firstFunding, RpcError, RpcHttpError, type ParsedTx, type SolanaRpc } from '@narra/solana';
 
-export type HistoryPort = Pick<SolanaRpc, 'getSignaturesForAddress' | 'getParsedTransaction'>;
+export type HistoryPort = Pick<SolanaRpc, 'getSignaturesForAddress' | 'getParsedTransaction'> & Partial<Pick<SolanaRpc, 'getTransactionsForAddress'>>;
+
+const isUnsupportedIndexedMethod = (error: unknown): boolean =>
+  error instanceof RpcError && !(error instanceof RpcHttpError) && /not found|unsupported|does not exist/i.test(error.message);
 
 /** Starting values. RPC calls per run are at most maxWalletsPerRun x (maxPages + maxTxsPerWallet). */
 export const FUNDING_LIMITS = {
@@ -50,12 +53,30 @@ export async function ingestWalletFunding(db: PrismaClient, rpc: HistoryPort, no
   let streak = 0;
   for (const w of due) {
     try {
-      const { oldestFirst, complete } = await oldestSignatures(rpc, w.address, L.maxPages, L.pageSize);
-      const examine = oldestFirst.slice(0, L.maxTxsPerWallet);
-      const txs: { signature: string; tx: Awaited<ReturnType<HistoryPort['getParsedTransaction']>> }[] = [];
-      for (const signature of examine) txs.push({ signature, tx: await rpc.getParsedTransaction(signature) });
+      const txs: { signature: string; tx: ParsedTx | null }[] = [];
+      let examinedAll = false;
+      let usedIndexed = false;
+      if (typeof rpc.getTransactionsForAddress === 'function') {
+        try {
+          const page = await rpc.getTransactionsForAddress(w.address, {
+            sortOrder: 'asc',
+            limit: L.maxTxsPerWallet,
+            status: 'succeeded',
+          });
+          for (const tx of page.data) txs.push({ signature: tx.transaction.signatures?.[0] ?? '', tx });
+          examinedAll = !page.paginationToken && page.data.length <= L.maxTxsPerWallet;
+          usedIndexed = true;
+        } catch (error) {
+          if (!isUnsupportedIndexedMethod(error)) throw error;
+        }
+      }
+      if (!usedIndexed) {
+        const { oldestFirst, complete } = await oldestSignatures(rpc, w.address, L.maxPages, L.pageSize);
+        const examine = oldestFirst.slice(0, L.maxTxsPerWallet);
+        for (const signature of examine) txs.push({ signature, tx: await rpc.getParsedTransaction(signature) });
+        examinedAll = complete && oldestFirst.length <= L.maxTxsPerWallet;
+      }
       const f = firstFunding(txs, w.address);
-      const examinedAll = complete && oldestFirst.length <= L.maxTxsPerWallet;
       const status = f ? 'FOUND' : examinedAll ? 'NOT_FOUND' : 'INCOMPLETE';
       const data = { funder: f?.funder ?? null, lamports: f?.lamports ?? null, signature: f?.signature ?? null, fundedAt: f?.at ?? null, status, checkedAt: now };
       await db.walletFunding.upsert({ where: { walletId: w.id }, create: { walletId: w.id, ...data }, update: data });

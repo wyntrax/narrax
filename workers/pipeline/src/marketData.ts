@@ -474,7 +474,8 @@ export async function refreshMarketData(
     const eligible = tokens
       .filter((t) => snaps.has(t.mint) && (!t.risk[0] || now.getTime() - t.risk[0].at.getTime() >= L.infoRefreshMs))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-    const infoCap = Math.max(0, Math.min(L.maxInfoCallsPerRun, Math.floor(opts.maxInfoCalls ?? L.maxInfoCallsPerRun)));
+    // Allow paid Onchain API configurations (e.g. CoinGecko Analyst) to raise the per-run cap up to 120.
+    const infoCap = Math.max(0, Math.min(120, Math.floor(opts.maxInfoCalls ?? L.maxInfoCallsPerRun)));
     const socialInfoCursor = await readCursor(db, SOCIAL_INFO_CURSOR_KEY);
     const socialEligible = eligible.filter(t => socialIds.includes(t.id));
     const socialDue = (socialInfoCursor ? [...socialEligible.filter(t => t.id > socialInfoCursor), ...socialEligible.filter(t => t.id <= socialInfoCursor)] : socialEligible)

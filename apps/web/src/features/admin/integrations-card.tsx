@@ -9,13 +9,15 @@ import type {AdminApi} from './api';
 import type {Integrations} from './contracts';
 import './integrations-card.css';
 
-type Form={telegramEnabled:boolean;chatId:string;botToken:string;maxAgeMin:string;maxPerRun:string;sendDelayMs:string;tregEnabled:boolean;tregToken:string;tregOrg:string;wyntraxEnabled:boolean;wyntraxApiUrl:string;wyntraxApiKey:string;wyntraxCreatorId:string};
+type Form={telegramEnabled:boolean;chatId:string;botToken:string;maxAgeMin:string;maxPerRun:string;sendDelayMs:string;tregEnabled:boolean;tregToken:string;tregOrg:string;wyntraxEnabled:boolean;wyntraxApiUrl:string;wyntraxApiKey:string;wyntraxCreatorId:string;coingeckoEnabled:boolean;coingeckoApiKey:string;coingeckoBaseUrl:string;coingeckoMinIntervalMs:string;coingeckoMaxInfoCalls:string};
 
 const DEFAULT_WYNTRAX={enabled:{value:false,source:'default' as const},apiUrl:{value:'https://wyntrax.xyz',source:'default' as const},apiKey:{configured:false,source:'default' as const},creatorId:{value:null,source:'default' as const}};
+const DEFAULT_COINGECKO={enabled:{value:false,source:'default' as const},apiKey:{configured:false,source:'default' as const},baseUrl:{value:'https://pro-api.coingecko.com/api/v3/onchain',source:'default' as const},minIntervalMs:{value:1200,source:'default' as const},maxInfoCallsPerRun:{value:40,source:'default' as const}};
 const text=(value:string|null)=>value??'';
 const number=(value:number)=>String(value);
 const fromView=(view:Integrations):Form=>{
   const wx=view.wyntrax??DEFAULT_WYNTRAX;
+  const cg=view.coingecko??DEFAULT_COINGECKO;
   return {
     telegramEnabled:view.telegram.enabled.value,
     chatId:text(view.telegram.chatId.value),
@@ -30,6 +32,11 @@ const fromView=(view:Integrations):Form=>{
     wyntraxApiUrl:text(wx.apiUrl.value),
     wyntraxApiKey:'',
     wyntraxCreatorId:text(wx.creatorId.value),
+    coingeckoEnabled:cg.enabled.value,
+    coingeckoApiKey:'',
+    coingeckoBaseUrl:text(cg.baseUrl.value),
+    coingeckoMinIntervalMs:number(cg.minIntervalMs.value),
+    coingeckoMaxInfoCalls:number(cg.maxInfoCallsPerRun.value),
   };
 };
 const digits=(value:string)=>value.trim()&&/^\d+$/.test(value.trim())?Number(value.trim()):NaN;
@@ -46,7 +53,7 @@ export function IntegrationsCard({api,queryKey}:{api:AdminApi;queryKey:readonly 
 export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integrations}) {
   const t=useTranslations('workspace.integrations');
   const [baseline,setBaseline]=useState(initial),[form,setForm]=useState(()=>fromView(initial)),[reason,setReason]=useState('');
-  const set=<K extends keyof Form>(key:K,value:Form[K])=>{save.reset();test.reset();setForm(current=>({...current,[key]:value}));};
+  const set=<K extends keyof Form>(key:K,value:Form[K])=>{save.reset();test.reset();cgTest.reset();setForm(current=>({...current,[key]:value}));};
   const changedPayload=()=>{
     const payload:Record<string,unknown>={};
     if(form.telegramEnabled!==baseline.telegram.enabled.value)payload['integrations.telegram.enabled']=form.telegramEnabled;
@@ -63,6 +70,12 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
     if(form.wyntraxApiUrl.trim()!==text(wx.apiUrl.value))payload['integrations.wyntrax.api_url']=form.wyntraxApiUrl.trim();
     if(form.wyntraxApiKey.trim())payload['integrations.wyntrax.api_key']=form.wyntraxApiKey.trim();
     if(form.wyntraxCreatorId.trim()!==text(wx.creatorId.value))payload['integrations.wyntrax.creator_id']=form.wyntraxCreatorId.trim();
+    const cg=baseline.coingecko??DEFAULT_COINGECKO;
+    if(form.coingeckoEnabled!==cg.enabled.value)payload['integrations.coingecko.enabled']=form.coingeckoEnabled;
+    if(form.coingeckoApiKey.trim())payload['integrations.coingecko.api_key']=form.coingeckoApiKey.trim();
+    if(form.coingeckoBaseUrl.trim()!==text(cg.baseUrl.value))payload['integrations.coingecko.base_url']=form.coingeckoBaseUrl.trim();
+    if(form.coingeckoMinIntervalMs!==number(cg.minIntervalMs.value))payload['integrations.coingecko.min_interval_ms']=digits(form.coingeckoMinIntervalMs);
+    if(form.coingeckoMaxInfoCalls!==number(cg.maxInfoCallsPerRun.value))payload['integrations.coingecko.max_info_calls_per_run']=digits(form.coingeckoMaxInfoCalls);
     return payload;
   };
   const payload=changedPayload();
@@ -73,12 +86,19 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
   const chatValid=TelegramChatId.safeParse(form.chatId.trim()).success;
   const tokenAvailable=!!form.botToken.trim()||baseline.telegram.botToken.configured;
   const test=useMutation({mutationFn:()=>api.testTelegram(form.chatId.trim()||undefined,form.botToken.trim()||undefined)});
+  const cgState=baseline.coingecko??DEFAULT_COINGECKO;
+  const cgKeyAvailable=!!form.coingeckoApiKey.trim()||cgState.apiKey.configured;
+  const cgTest=useMutation({mutationFn:()=>api.testCoinGecko(form.coingeckoApiKey.trim()||undefined,form.coingeckoBaseUrl.trim()||undefined)});
   const error=(e:unknown)=>{
     const code=e instanceof ApiError?e.code:'';
     if(code==='TELEGRAM_NOT_CONFIGURED')return t('notConfiguredError');
     if(code==='TELEGRAM_TEST_FAILED')return t('testFailed');
     if(code==='TREG_TOKEN_REQUIRED')return t('tregTokenRequired');
     if(code==='WYNTRAX_KEY_REQUIRED')return t('wyntraxKeyRequired');
+    if(code==='COINGECKO_KEY_REQUIRED')return t('coingeckoKeyRequired');
+    if(code==='COINGECKO_UNAUTHORIZED')return t('coingeckoUnauthorized');
+    if(code==='COINGECKO_RATE_LIMITED')return t('rateLimited');
+    if(code==='COINGECKO_TEST_FAILED')return t('coingeckoTestFailed');
     if(code==='INVALID_INPUT')return t('invalid');
     if(code==='UNAUTHORIZED'||code==='FORBIDDEN')return t('unauthorized');
     if(code==='RATE_LIMITED')return t('rateLimited');
@@ -106,6 +126,15 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
       <div className="admin-field"><label htmlFor="integration-wyntrax-url">{t('wyntraxApiUrl')}</label><input id="integration-wyntrax-url" maxLength={500} placeholder="https://wyntrax.xyz" value={form.wyntraxApiUrl} onChange={event=>set('wyntraxApiUrl',event.target.value.trim())}/><small>{t('wyntraxApiUrlHelp')} · {t('source')}: {source((baseline.wyntrax??DEFAULT_WYNTRAX).apiUrl.source)}</small></div>
       <div className="admin-field"><label htmlFor="integration-wyntrax-key">{t('wyntraxApiKey')}</label><input id="integration-wyntrax-key" type="password" autoComplete="off" spellCheck={false} maxLength={300} value={form.wyntraxApiKey} placeholder={(baseline.wyntrax??DEFAULT_WYNTRAX).apiKey.configured?t('wyntraxKeySaved'):t('wyntraxKeyMissing')} onChange={event=>set('wyntraxApiKey',event.target.value)}/><small>{t('wyntraxApiKeyHelp')} · {t('current')}: {(baseline.wyntrax??DEFAULT_WYNTRAX).apiKey.configured?t('configured'):t('notConfigured')} ({source((baseline.wyntrax??DEFAULT_WYNTRAX).apiKey.source)})</small></div>
       <div className="admin-field"><label htmlFor="integration-wyntrax-creator">{t('wyntraxCreatorId')}</label><input id="integration-wyntrax-creator" maxLength={128} placeholder="ck..." value={form.wyntraxCreatorId} onChange={event=>set('wyntraxCreatorId',event.target.value.trim())}/><small>{t('wyntraxCreatorIdHelp')} · {t('source')}: {source((baseline.wyntrax??DEFAULT_WYNTRAX).creatorId.source)}</small></div>
+    </fieldset>
+    <fieldset className="integrations-group"><legend><b>{t('coingecko')}</b></legend><small>{t('coingeckoHelp')}</small>
+      <label className="admin-check"><input type="checkbox" checked={form.coingeckoEnabled} onChange={event=>set('coingeckoEnabled',event.target.checked)}/><span><b>{t('enabled')}</b><small>{t('coingeckoEnabledHelp')}</small></span></label>
+      <div className="admin-field"><label htmlFor="integration-cg-key">{t('coingeckoApiKey')}</label><input id="integration-cg-key" type="password" autoComplete="off" spellCheck={false} maxLength={300} value={form.coingeckoApiKey} placeholder={cgState.apiKey.configured?t('coingeckoKeySaved'):t('coingeckoKeyMissing')} onChange={event=>set('coingeckoApiKey',event.target.value)}/><small>{t('coingeckoApiKeyHelp')} · {t('current')}: {cgState.apiKey.configured?t('configured'):t('notConfigured')} ({source(cgState.apiKey.source)})</small></div>
+      <div className="admin-field"><label htmlFor="integration-cg-url">{t('coingeckoBaseUrl')}</label><input id="integration-cg-url" maxLength={500} placeholder="https://pro-api.coingecko.com/api/v3/onchain" value={form.coingeckoBaseUrl} onChange={event=>set('coingeckoBaseUrl',event.target.value.trim())}/><small>{t('coingeckoBaseUrlHelp')} · {t('source')}: {source(cgState.baseUrl.source)}</small></div>
+      <div className="admin-field"><label htmlFor="integration-cg-interval">{t('coingeckoMinInterval')}</label><input id="integration-cg-interval" inputMode="numeric" value={form.coingeckoMinIntervalMs} onChange={event=>set('coingeckoMinIntervalMs',event.target.value.trim())}/><small>{t('coingeckoMinIntervalHelp')}</small></div>
+      <div className="admin-field"><label htmlFor="integration-cg-max-calls">{t('coingeckoMaxInfoCalls')}</label><input id="integration-cg-max-calls" inputMode="numeric" value={form.coingeckoMaxInfoCalls} onChange={event=>set('coingeckoMaxInfoCalls',event.target.value.trim())}/><small>{t('coingeckoMaxInfoCallsHelp')}</small></div>
+      <div className="admin-actions"><button type="button" className="research-control" disabled={!cgKeyAvailable||cgTest.isPending||save.isPending} onClick={()=>cgTest.mutate()}>{t('coingeckoTest')}</button></div>
+      {cgTest.isSuccess&&<p role="status" className="admin-ok">{t('coingeckoTested',{latencyMs:cgTest.data.latencyMs,pools:cgTest.data.pools})}</p>}{cgTest.isError&&<p role="alert" className="admin-bad">{error(cgTest.error)}</p>}
     </fieldset>
     <div className="admin-field"><label htmlFor="integration-reason">{t('reason')}</label><input id="integration-reason" maxLength={300} required value={reason} onChange={event=>{save.reset();setReason(event.target.value);}}/></div>
     <div className="admin-actions"><button type="submit" className="research-control admin-primary" disabled={!valid||save.isPending}>{t('save')}</button></div>

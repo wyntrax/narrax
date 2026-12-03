@@ -89,4 +89,11 @@ describe('helius settings',()=>{
    expect(HeliusSettingsInput.safeParse({'integrations.helius.api_keys':[...eightKeys,'key_9']}).success).toBe(false);
    expect(HeliusSettingsInput.safeParse({'integrations.helius.api_keys':['bad key']}).success).toBe(false);
   });
+  it('resolves Helius plan tier from database over environment with free as default',()=>{
+   expect(effectiveHeliusSettings([],{}).plan).toEqual({value:'free',source:'default'});
+   expect(effectiveHeliusSettings([],{HELIUS_PLAN:'developer'}).plan).toEqual({value:'developer',source:'environment'});
+   expect(effectiveHeliusSettings([{key:'integrations.helius.plan',value:'developer'}],{HELIUS_PLAN:'free'}).plan).toEqual({value:'developer',source:'database'});
+   expect(HeliusSettingsInput.safeParse({'integrations.helius.plan':'developer'}).success).toBe(true);
+   expect(HeliusSettingsInput.safeParse({'integrations.helius.plan':'enterprise'}).success).toBe(false);
+  });
  });

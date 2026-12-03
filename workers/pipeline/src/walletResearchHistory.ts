@@ -41,9 +41,17 @@ export async function selectResearchHistoryWallets(db:PrismaClient,now:Date,limi
     ORDER BY COALESCE(a."updatedAt",h."updatedAt",w."createdAt") ASC,w.id ASC LIMIT ${bounded}`;
 }
 
-export async function refreshResearchHistory(db: PrismaClient, apiKeyOrPool: string | HeliusApiKeyPool, now = new Date(), collect = collectWalletHistory) {
+export async function refreshResearchHistory(
+  db: PrismaClient,
+  apiKeyOrPool: string | HeliusApiKeyPool,
+  now = new Date(),
+  collect = collectWalletHistory,
+  opts: { maxPages?: number; walletsPerKey?: number } = {},
+) {
   if(!Number.isFinite(+now))throw new Error('Invalid history scheduling date');
-  const limit = typeof apiKeyOrPool === 'string' ? HISTORY_WALLETS_PER_KEY : Math.min(HISTORY_MAX_WALLETS_PER_RUN, Math.max(HISTORY_WALLETS_PER_KEY, apiKeyOrPool.size * HISTORY_WALLETS_PER_KEY));
+  const perKey = Math.max(1, Math.min(HISTORY_MAX_WALLETS_PER_RUN, Math.trunc(opts.walletsPerKey ?? HISTORY_WALLETS_PER_KEY)));
+  const maxPages = Math.max(1, Math.min(10, Math.trunc(opts.maxPages ?? 3)));
+  const limit = typeof apiKeyOrPool === 'string' ? perKey : Math.min(HISTORY_MAX_WALLETS_PER_RUN, Math.max(perKey, apiKeyOrPool.size * perKey));
   const wallets=await selectResearchHistoryWallets(db,now,limit);
   const out={scanned:0,created:0,capped:0,skipped:0,failures:0,resumed:0,pagesRead:0,searchHops:0};
   const store=makeWalletEventStore(db);
@@ -63,7 +71,7 @@ export async function refreshResearchHistory(db: PrismaClient, apiKeyOrPool: str
     let phase:'COLLECT'|'STORE'='COLLECT';
     try{
       const runCollect = (apiKey: string, rateLimitRetries?: number) => collect(wallet.address, {
-        apiKey, now: new Date(requestedTo), maxPages: 3,
+        apiKey, now: new Date(requestedTo), maxPages,
         ...(resume ? { before: resume.nextBefore!, since: new Date(requestedFrom) } : complete ? { since: new Date(requestedFrom) } : {}),
         ...(rateLimitRetries !== undefined ? { rateLimitRetries } : {}),
       });

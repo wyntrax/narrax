@@ -18,6 +18,14 @@ export const WyntraxApiUrl = z.string().trim().max(500).refine(
 );
 export const WyntraxApiKey = z.string().trim().min(1).max(300);
 export const WyntraxCreatorId = z.string().trim().max(128);
+export const CoinGeckoApiKey = z.string().trim().min(1).max(300);
+export const CoinGeckoBaseUrl = z.string().trim().max(500).refine(
+  v => v === '' || /^https:\/\/[^\s#]+$/i.test(v) || /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?:\/[^\s#]*)?$/i.test(v)
+);
+
+export const COINGECKO_ONCHAIN_DEFAULT_URL = 'https://pro-api.coingecko.com/api/v3/onchain';
+export const COINGECKO_DEFAULT_MIN_INTERVAL_MS = 1_200;
+export const COINGECKO_DEFAULT_MAX_INFO_CALLS = 40;
 
 export const INTEGRATION_SETTING_SCHEMAS = {
   'integrations.telegram.enabled': z.boolean(),
@@ -34,13 +42,18 @@ export const INTEGRATION_SETTING_SCHEMAS = {
   'integrations.wyntrax.api_url': WyntraxApiUrl,
   'integrations.wyntrax.api_key': WyntraxApiKey,
   'integrations.wyntrax.creator_id': WyntraxCreatorId,
+  'integrations.coingecko.enabled': z.boolean(),
+  'integrations.coingecko.api_key': CoinGeckoApiKey,
+  'integrations.coingecko.base_url': CoinGeckoBaseUrl,
+  'integrations.coingecko.min_interval_ms': z.number().int().min(200).max(60_000),
+  'integrations.coingecko.max_info_calls_per_run': z.number().int().min(1).max(120),
 } as const;
 
 export type IntegrationSettingKey = keyof typeof INTEGRATION_SETTING_SCHEMAS;
 export const INTEGRATION_SETTING_KEYS = Object.keys(INTEGRATION_SETTING_SCHEMAS) as IntegrationSettingKey[];
 
 /** Values that must never be returned to a browser or written to the audit log. */
-export const SECRET_INTEGRATION_KEYS = ['integrations.telegram.bot_token', 'integrations.treg.token', 'integrations.wyntrax.api_key'] as const satisfies readonly IntegrationSettingKey[];
+export const SECRET_INTEGRATION_KEYS = ['integrations.telegram.bot_token', 'integrations.treg.token', 'integrations.wyntrax.api_key', 'integrations.coingecko.api_key'] as const satisfies readonly IntegrationSettingKey[];
 
 export const isSecretIntegrationKey = (key: string): key is (typeof SECRET_INTEGRATION_KEYS)[number] =>
   (SECRET_INTEGRATION_KEYS as readonly string[]).includes(key);
@@ -74,10 +87,19 @@ export interface WyntraxIntegrationSettings {
   creatorId: Sourced<string>;
 }
 
+export interface CoinGeckoIntegrationSettings {
+  enabled: Sourced<boolean>;
+  apiKey: Sourced<string>;
+  baseUrl: Sourced<string>;
+  minIntervalMs: Sourced<number>;
+  maxInfoCallsPerRun: Sourced<number>;
+}
+
 export interface EffectiveIntegrations {
   telegram: TelegramIntegrationSettings;
   treg: TregIntegrationSettings;
   wyntrax: WyntraxIntegrationSettings;
+  coingecko: CoinGeckoIntegrationSettings;
   /** Keys that are stored but no longer validate. They are ignored, never applied. */
   invalid: string[];
 }
@@ -160,6 +182,20 @@ export function effectiveIntegrations(rows: readonly IntegrationRow[], env: Reco
       ? sourced(envText(env.WYNTRAX_API_URL), 'environment')
       : sourced('https://wyntrax.xyz', 'default');
 
+  const storedCgEnabled = get('integrations.coingecko.enabled');
+  const coingeckoEnabled = storedCgEnabled !== undefined
+    ? sourced(storedCgEnabled as boolean, 'database')
+    : envText(env.COINGECKO_API_KEY) !== ''
+      ? sourced(true, 'environment')
+      : sourced(false, 'default');
+
+  const storedCgUrl = get('integrations.coingecko.base_url') as string | undefined;
+  const coingeckoBaseUrl = storedCgUrl !== undefined && storedCgUrl !== ''
+    ? sourced(storedCgUrl, 'database')
+    : envText(env.COINGECKO_ONCHAIN_BASE_URL) !== ''
+      ? sourced(envText(env.COINGECKO_ONCHAIN_BASE_URL), 'environment')
+      : sourced(COINGECKO_ONCHAIN_DEFAULT_URL, 'default');
+
   return {
     telegram: {
       enabled: telegramEnabled,
@@ -179,6 +215,13 @@ export function effectiveIntegrations(rows: readonly IntegrationRow[], env: Reco
       apiUrl: wyntraxApiUrl,
       apiKey: pickText('integrations.wyntrax.api_key', env.WYNTRAX_API_KEY ?? ''),
       creatorId: pickText('integrations.wyntrax.creator_id', env.WYNTRAX_CREATOR_ID ?? ''),
+    },
+    coingecko: {
+      enabled: coingeckoEnabled,
+      apiKey: pickText('integrations.coingecko.api_key', env.COINGECKO_API_KEY ?? ''),
+      baseUrl: coingeckoBaseUrl,
+      minIntervalMs: pickNumber('integrations.coingecko.min_interval_ms', env.COINGECKO_MIN_INTERVAL_MS, COINGECKO_DEFAULT_MIN_INTERVAL_MS),
+      maxInfoCallsPerRun: pickNumber('integrations.coingecko.max_info_calls_per_run', env.COINGECKO_MAX_INFO_CALLS_PER_RUN, COINGECKO_DEFAULT_MAX_INFO_CALLS),
     },
     invalid: [...invalid],
   };

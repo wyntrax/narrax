@@ -31,8 +31,12 @@ export const HeliusApiKeyItem = z.string().trim().min(1).max(300).regex(/^[A-Za-
 export const HeliusApiKeyList = z.array(HeliusApiKeyItem).max(8);
 /** Sent back by Helius in the Authorization header. Empty disables webhook sync. */
 export const HeliusWebhookSecret = z.string().max(500).refine(value => !/[\r\n]/.test(value));
+/** Plan tier controls RPC pacing, 429 cooldowns, holder v2 pagination and history batch size. */
+export const HeliusPlan = z.enum(['free', 'developer']);
+export type HeliusPlanTier = z.infer<typeof HeliusPlan>;
 
 export const HELIUS_SETTING_SCHEMAS = {
+  'integrations.helius.plan': HeliusPlan,
   'integrations.helius.rpc_urls': HeliusUrlList,
   'integrations.helius.rpc_fallback_urls': HeliusUrlList,
   'integrations.helius.holder_rpc_urls': HeliusUrlList,
@@ -72,6 +76,8 @@ export const isSecretHeliusKey = (key: string): key is (typeof SECRET_HELIUS_KEY
 export const HeliusSettingsInput = z.object(HELIUS_SETTING_SCHEMAS).partial().strict();
 
 export interface HeliusSettings {
+  /** Plan tier (`free` or `developer`). Tunes pacing, cooldowns, and batch budgets. */
+  plan: Sourced<HeliusPlanTier>;
   /** Primary RPC endpoints, tried in round-robin. */
   rpcUrls: Sourced<string[]>;
   /** Tried only when every primary is cooling down or failing. */
@@ -122,6 +128,14 @@ export function effectiveHeliusSettings(
     return text ? sourced(text, 'environment') : sourced('', 'default');
   };
 
+  const storedPlan = stored('integrations.helius.plan') as HeliusPlanTier | undefined;
+  const envPlanRaw = env.HELIUS_PLAN?.trim().toLowerCase();
+  const plan: Sourced<HeliusPlanTier> = storedPlan !== undefined
+    ? sourced(storedPlan, 'database')
+    : envPlanRaw === 'developer' || envPlanRaw === 'free'
+      ? sourced(envPlanRaw, 'environment')
+      : sourced('free', 'default');
+
   const rpcUrls = pickList('integrations.helius.rpc_urls', 'integrations.helius.rpc_url', env.HELIUS_RPC_URL);
   const rawFallbackUrls = pickList('integrations.helius.rpc_fallback_urls', 'integrations.helius.rpc_fallback_url', env.HELIUS_RPC_FALLBACK_URL);
   // A URL in both tiers would be tried twice and spend the same quota.
@@ -148,7 +162,7 @@ export function effectiveHeliusSettings(
   const rpcReady = rpcUrls.value.length > 0 || rpcFallbackUrls.value.length > 0;
 
   return {
-    rpcUrls, rpcFallbackUrls, apiKey, apiKeys, holderRpcUrls, holderRpcFallbackUrls, webhookUrl, webhookSecret,
+    plan, rpcUrls, rpcFallbackUrls, apiKey, apiKeys, holderRpcUrls, holderRpcFallbackUrls, webhookUrl, webhookSecret,
     invalid: [...invalid],
     ready: {
       rpc: rpcReady,
