@@ -2,7 +2,7 @@
 import {TokenIdentity} from './token-identity';
 import {useLocale,useTranslations} from 'next-intl';
 import * as Tabs from '@radix-ui/react-tabs';
-import {useState} from 'react';
+import {useId,useState,type PointerEvent} from 'react';
 import {Link} from '@/i18n/navigation';
 import {hasFeature,useResearch,useResearchQuery} from './session';
 import {SmartWalletsSchema,WalletDetailSchema,WalletTradesSchema} from './contracts';
@@ -72,20 +72,74 @@ function WalletList({search,source,style,hideAutomated,sort}:{search:string;sour
   </>}<Pager page={paging.page} previous={paging.previous} next={()=>paging.next(query.data?.nextCursor??null)} canNext={!query.isFetching&&!query.isError&&!!query.data?.nextCursor}/></>;
 }
 function EquityCurve({points}:{points:{at:string;cumulativePnlSol:number}[]}){
- const id=useLocale()==='id',f=useFormat();
+ const id=useLocale()==='id',f=useFormat(),gradId=useId(),[hover,setHover]=useState<number|null>(null);
  if(points.length<2)return null;
- const vals=points.map(p=>p.cumulativePnlSol),min=Math.min(0,...vals),max=Math.max(0,...vals),span=max-min||1;
- const w=520,h=120,pad=10;
- const x=(i:number)=>pad+(i/(points.length-1))*(w-pad*2);
- const y=(v:number)=>h-pad-((v-min)/span)*(h-pad*2);
- const d=points.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)},${y(p.cumulativePnlSol).toFixed(1)}`).join(' ');
- const last=points.at(-1)!.cumulativePnlSol;
- return <div>
-  <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} role="img" aria-label={id?'Kurva ekuitas terealisasi 30 hari':'30-day realised equity curve'} style={{display:'block',maxWidth:640}}>
-   <line x1={pad} x2={w-pad} y1={y(0)} y2={y(0)} stroke="currentColor" strokeOpacity="0.25" strokeDasharray="3 3"/>
-   <path d={d} fill="none" stroke={last>=0?'#22c55e':'#ef4444'} strokeWidth="2"/>
-  </svg>
-  <p className="research-note">{id?'P&L terealisasi kumulatif (30h)':'Cumulative realised P&L (30d)'}: <strong>{f.number(last,4)} SOL</strong> · {id?'Rentang':'Range'}: {f.number(min,4)} → {f.number(max,4)} SOL ({f.date(points[0]!.at)} – {f.date(points.at(-1)!.at)})</p>
+ const vals=points.map(p=>p.cumulativePnlSol);
+ const rawMin=Math.min(0,...vals),rawMax=Math.max(0,...vals);
+ const rawSpan=rawMax-rawMin||1;
+ const min=rawMin-(rawMin<0?rawSpan*0.08:0),max=rawMax+(rawMax>0?rawSpan*0.08:0),span=max-min||1;
+ let runningPeak=0,maxDrawdown=0;
+ for(const v of vals){if(v>runningPeak)runningPeak=v;const dd=v-runningPeak;if(dd<maxDrawdown)maxDrawdown=dd;}
+ const last=vals[vals.length-1]!,positive=last>=0;
+ const activeIdx=hover!=null&&hover>=0&&hover<points.length?hover:points.length-1;
+ const active=points[activeIdx]!;
+ const prevVal=activeIdx>0?points[activeIdx-1]!.cumulativePnlSol:0;
+ const stepDelta=active.cumulativePnlSol-prevVal;
+ const w=840,h=220,padL=58,padR=16,padT=16,padB=30;
+ const plotW=w-padL-padR,plotH=h-padT-padB;
+ const x=(i:number)=>padL+(i/(points.length-1))*plotW;
+ const y=(v:number)=>padT+plotH-((v-min)/span)*plotH;
+ const zeroY=y(0);
+ const linePath=points.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)},${y(p.cumulativePnlSol).toFixed(1)}`).join(' ');
+ const areaPath=`${linePath} L${x(points.length-1).toFixed(1)},${zeroY.toFixed(1)} L${x(0).toFixed(1)},${zeroY.toFixed(1)} Z`;
+ const yTicks=[0,1,2,3].map(step=>min+(span*step)/3);
+ const fmtAxis=(v:number)=>Math.abs(v)>=100?v.toFixed(0):Math.abs(v)>=10?v.toFixed(1):v.toFixed(2);
+ const fmtShortDate=(iso:string)=>{const d=new Date(iso);return Number.isNaN(+d)?'':d.toLocaleDateString(id?'id-ID':'en-US',{month:'short',day:'numeric'});};
+ const xTickIndices=points.length>=3?[0,Math.floor((points.length-1)/2),points.length-1]:[0,points.length-1];
+ const fmtSigned=(v:number)=>`${v>0?'+':''}${f.number(v,4)} SOL`;
+ const onPointerMove=(event:PointerEvent<SVGSVGElement>)=>{
+  const rect=event.currentTarget.getBoundingClientRect();
+  if(!rect.width)return;
+  const relX=((event.clientX-rect.left)/rect.width)*w;
+  const ratio=Math.max(0,Math.min(1,(relX-padL)/plotW));
+  setHover(Math.round(ratio*(points.length-1)));
+ };
+ return <div className="sm-equity-card">
+  <div className="sm-equity-head">
+   <div className="sm-equity-primary">
+    <span className="sm-equity-label">{hover!=null?(id?'Titik dipilih':'Selected point'):(id?'P&L terealisasi (30h)':'30d realised P&L')}</span>
+    <div className="sm-equity-value-row">
+     <strong className={`sm-equity-main ${active.cumulativePnlSol>=0?'sm-val-pos':'sm-val-neg'}`}>{fmtSigned(active.cumulativePnlSol)}</strong>
+     {hover!=null&&<span className={`sm-chip ${stepDelta>=0?'sm-chip-pos':'sm-chip-neg'}`}>{stepDelta>0?'+':''}{f.number(stepDelta,4)} SOL</span>}
+    </div>
+    <small className="sm-equity-date">{hover!=null?f.date(active.at):`${f.date(points[0]!.at)} – ${f.date(points[points.length-1]!.at)}`}</small>
+   </div>
+   <div className="sm-equity-stats">
+    <div className="sm-equity-stat"><span>{id?'Puncak':'Peak'}</span><strong>{fmtSigned(rawMax)}</strong></div>
+    <div className="sm-equity-stat"><span>{id?'Drawdown maks':'Max drawdown'}</span><strong className={maxDrawdown<0?'sm-val-neg':''}>{f.number(maxDrawdown,4)} SOL</strong></div>
+    <div className="sm-equity-stat"><span>{id?'Posisi tertutup':'Closed points'}</span><strong>{f.number(points.length,0)}</strong></div>
+   </div>
+  </div>
+  <div className="sm-equity-plot">
+   <svg viewBox={`0 0 ${w} ${h}`} width="100%" className="sm-equity-svg" role="img" aria-label={id?'Kurva ekuitas terealisasi 30 hari':'30-day realised equity curve'} onPointerMove={onPointerMove} onPointerLeave={()=>setHover(null)}>
+    <defs>
+     <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stopColor={positive?'var(--sm-pos)':'var(--sm-neg)'} stopOpacity="0.28"/>
+      <stop offset="100%" stopColor={positive?'var(--sm-pos)':'var(--sm-neg)'} stopOpacity="0.01"/>
+     </linearGradient>
+    </defs>
+    {yTicks.map((tick,idx)=><g key={idx}>
+     <line x1={padL} x2={w-padR} y1={y(tick)} y2={y(tick)} className="sm-equity-grid"/>
+     <text x={padL-8} y={y(tick)+3.5} textAnchor="end" className="sm-equity-axis">{fmtAxis(tick)}</text>
+    </g>)}
+    <line x1={padL} x2={w-padR} y1={zeroY} y2={zeroY} className="sm-equity-zero"/>
+    <path d={areaPath} fill={`url(#${gradId})`}/>
+    <path d={linePath} fill="none" stroke={positive?'var(--sm-pos)':'var(--sm-neg)'} strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round"/>
+    {hover!=null&&<line x1={x(activeIdx)} x2={x(activeIdx)} y1={padT} y2={padT+plotH} className="sm-equity-crosshair"/>}
+    <circle cx={x(activeIdx)} cy={y(active.cumulativePnlSol)} r={hover!=null?4.5:3.5} fill={positive?'var(--sm-pos)':'var(--sm-neg)'} stroke="var(--s1)" strokeWidth="2"/>
+    {xTickIndices.map((idx,i)=><text key={idx} x={x(idx)} y={h-8} textAnchor={i===0?'start':i===xTickIndices.length-1?'end':'middle'} className="sm-equity-axis">{fmtShortDate(points[idx]!.at)}</text>)}
+   </svg>
+  </div>
  </div>;
 }
 function CopyTradeSimulator({scenarios}:{scenarios:{delaySeconds:number;feePct:number;eligiblePositions:number;skippedTooFast:number;winRate:number|null;netPnlPerSol:number;medianRoi:number|null}[]}){
