@@ -9,6 +9,7 @@ import { RADAR_SAFETY_POLICY, radarSafetySettingKey } from '@narra/token-intel';
  */
 
 export const EARLY_RADAR_ALERT_KINDS = ['EARLY_RADAR_TRENCHER', 'EARLY_RADAR_HOLDER'] as const;
+export const TELEGRAM_ALERT_KINDS = [...EARLY_RADAR_ALERT_KINDS, 'AI_BUY'] as const;
 export const TELEGRAM_CURSOR_PREFIX = 'integrations.telegram.cursor.';
 const TELEGRAM_SETTING_KEYS = INTEGRATION_SETTING_KEYS.filter((k) => k.startsWith('integrations.telegram.'));
 export const TELEGRAM_LIMITS = {
@@ -26,6 +27,8 @@ export interface TelegramDeliveryConfig {
   maxAgeMs?: number;
   limit?: number;
   delayMs?: number;
+  /** When true, Telegram delivers PASS and UNKNOWN safety alerts (BLOCK rugs are always withheld). */
+  allowUnknownSafety?: boolean;
 }
 
 export interface TelegramSendResult {
@@ -91,8 +94,10 @@ export interface TelegramDeliveryOptions {
   maxAgeMs?: number;
   limit?: number;
   delayMs?: number;
-  /** Defaults to true so only alerts with Safety: PASS are posted to Telegram. */
+  /** Defaults to true so only alerts with Safety: PASS are posted unless explicitly allowed. BLOCK is always withheld. */
   requireSafetyPass?: boolean;
+  /** When true, also delivers global AI_BUY opportunity alerts alongside Early Radar calls. */
+  includeAiBuy?: boolean;
   /** Defaults to true so an accidental call cannot post. The worker explicitly passes false. */
   dryRun?: boolean;
   sleep?: (ms: number) => Promise<void>;
@@ -121,6 +126,7 @@ export function telegramConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Tel
     maxAgeMs: numberOr(env.TELEGRAM_MAX_AGE_MIN, 15) * 60_000,
     limit: Math.max(1, Math.min(Math.floor(numberOr(env.TELEGRAM_MAX_PER_RUN, TELEGRAM_LIMITS.maxPerRun)), 20)),
     delayMs: numberOr(env.TELEGRAM_SEND_DELAY_MS, TELEGRAM_LIMITS.sendDelayMs, true),
+    allowUnknownSafety: env.TELEGRAM_ALLOW_UNKNOWN_SAFETY?.trim().toLowerCase() !== 'false',
   };
 }
 
@@ -143,6 +149,7 @@ export async function telegramConfigFromSettings(
     TELEGRAM_MAX_AGE_MIN: String(settings.maxAgeMin.value),
     TELEGRAM_MAX_PER_RUN: String(settings.maxPerRun.value),
     TELEGRAM_SEND_DELAY_MS: String(settings.sendDelayMs.value),
+    TELEGRAM_ALLOW_UNKNOWN_SAFETY: String(settings.allowUnknownSafety.value),
   });
 }
 
@@ -267,20 +274,25 @@ export function formatTelegramAlert(
   token: TelegramTokenRow | null,
   safetySnapshot?: FrozenRadarSafety | null,
 ): string {
+  const isAiBuy = alert.kind === 'AI_BUY';
   const o = alert.earlyRadarOutcome;
-  const profile = (o?.profile ?? (alert.kind === 'EARLY_RADAR_HOLDER' ? 'holder' : 'trencher')).toUpperCase();
-  const tier = o?.tier ? o.tier.toUpperCase() : '';
+  const profile = isAiBuy ? 'AI OPPORTUNITY DESK' : (o?.profile ?? (alert.kind === 'EARLY_RADAR_HOLDER' ? 'holder' : 'trencher')).toUpperCase();
+  const tier = isAiBuy ? 'BUY VIEW' : o?.tier ? o.tier.toUpperCase() : '';
   const scoreText = o?.score != null && Number.isFinite(o.score) ? `${o.score}` : 'unavailable';
   const parsed = splitTelegramBody(alert.body);
   const status = safetySnapshot?.status ?? parsed.safety?.status ?? null;
   const shadow = safetySnapshot ? safetySnapshot.mode === 'shadow' : Boolean(parsed.safety?.shadow);
-  const icon = status === 'PASS' ? '🟢' : status === 'BLOCK' ? '🔴' : status === 'UNKNOWN' ? '🟡' : '⚪';
+  const icon = isAiBuy ? '🤖' : status === 'PASS' ? '🟢' : status === 'BLOCK' ? '🔴' : status === 'UNKNOWN' ? '🟡' : '⚪';
 
   const heading = token
     ? `${icon} <b>${escapeHtml(token.name)}${token.symbol ? ` (${escapeHtml(token.symbol)})` : ''}</b>`
     : `${icon} <b>${escapeHtml(alert.title)}</b>`;
-  const subhead = `${escapeHtml(profile)}${tier ? ` · ${escapeHtml(tier)}` : ''} · Score ${scoreText}`;
-  const lines = [heading, subhead, safetyBadge(status, shadow)];
+  const subhead = isAiBuy
+    ? `${escapeHtml(profile)} · ${escapeHtml(tier)}`
+    : `${escapeHtml(profile)}${tier ? ` · ${escapeHtml(tier)}` : ''} · Score ${scoreText}`;
+  const lines = isAiBuy
+    ? [heading, subhead]
+    : [heading, subhead, safetyBadge(status, shadow)];
 
   let bodyIndex = -1;
   if (safetySnapshot) {
@@ -487,9 +499,10 @@ export async function deliverEarlyRadarTelegram(
   const stored = await readCursor(db, key);
   const start = stored && stored.at >= floor && stored.at <= now ? stored : null;
 
+  const allowedKinds = opts.includeAiBuy ? [...TELEGRAM_ALERT_KINDS] : [...EARLY_RADAR_ALERT_KINDS];
   const where: Prisma.AlertWhereInput = {
     userId: null,
-    kind: { in: [...EARLY_RADAR_ALERT_KINDS] },
+    kind: { in: allowedKinds },
     refType: 'TOKEN',
     refId: { not: null },
     createdAt: { gte: floor, lte: now },
@@ -555,7 +568,9 @@ export async function deliverEarlyRadarTelegram(
     }
     const safetySnapshot = safetyByAlertId.get(radarSafetySettingKey(alert.id)) ?? null;
     const effectiveStatus = safetySnapshot?.status ?? splitTelegramBody(alert.body).safety?.status ?? null;
-    if (requireSafetyPass && effectiveStatus !== 'PASS') {
+    const isAiBuy = alert.kind === 'AI_BUY';
+    // Confirmed BLOCK rugs are always withheld from Telegram regardless of settings.
+    if (effectiveStatus === 'BLOCK' || (!isAiBuy && requireSafetyPass && effectiveStatus !== 'PASS')) {
       out.skippedUnsafe++;
       cursor = { at: alert.createdAt, id: alert.id };
       if (!dryRun) await writeCursor(db, key, cursor);

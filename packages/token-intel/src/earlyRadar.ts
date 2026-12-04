@@ -18,14 +18,15 @@ import type { TokenRelation } from './og';
 export type EarlyProfile = 'trencher' | 'holder';
 
 export const EARLY_RULES = {
-  /** Ceiling for the early pre-pump lane. At or above $50K a token is out of the early lane. */
-  maxMarketCapUsd: 50_000,
+  /** Ceiling for the early alpha discovery lane ($5K-$250K). Above $250K tokens belong in the main opportunity desk. */
+  maxMarketCapUsd: 250_000,
   /** Floor for very early discovery ($5K-$10K pre-pump zone). Below this is dust. */
   minMarketCapUsd: 5_000,
   /** Daily volume over this multiple of market cap is flagged as possible wash trading. */
   washTurnover: 30,
-  trencher: { minLiquidityUsd: 2_000, minHolders: 35, maxTop10Pct: 55, maxDevPct: 10, minAgeMinutes: 5, maxAgeMinutes: 48 * 60, minLiquidityToCap: 0.12 },
-  holder: { minLiquidityUsd: 4_000, minHolders: 80, maxTop10Pct: 40, maxDevPct: 5, minAgeMinutes: 6 * 60, maxAgeMinutes: 14 * 24 * 60, minLiquidityToCap: 0.15 },
+  // Raw top-10 includes LP/bonding-curve vaults; ex-LP concentration is enforced separately in radarSafety.ts (<=30%).
+  trencher: { minLiquidityUsd: 2_000, minHolders: 35, maxTop10Pct: 65, maxDevPct: 10, minAgeMinutes: 5, maxAgeMinutes: 48 * 60, minLiquidityToCap: 0.12 },
+  holder: { minLiquidityUsd: 4_000, minHolders: 80, maxTop10Pct: 50, maxDevPct: 5, minAgeMinutes: 6 * 60, maxAgeMinutes: 14 * 24 * 60, minLiquidityToCap: 0.15 },
   /** Weights per profile, each set sums to 100. */
   weights: {
     trencher: { narrative: 28, organic: 10, community: 14, roomToRun: 18, divergence: 8, momentum: 7, structure: 15 },

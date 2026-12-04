@@ -1,7 +1,7 @@
 import {Prisma,type PrismaClient} from '@narra/database';
 import {WSOL_MINT} from '@narra/market-data';
 import {z} from 'zod';
-import type {HolderRpcResult,HolderRpcSource} from './holderRpc';
+import {HOLDER_RPC_LIMITS,type HolderRpcResult,type HolderRpcSource} from './holderRpc';
 import {RADAR_EVIDENCE_LIMITS} from '@narra/token-intel';
 import {readSocialPriority} from './researchDiagnostics';
 
@@ -126,9 +126,10 @@ export async function refreshHolderFallback(
  if(!unique.length)return out;
  // One query for the newest observation per candidate; a per-token lookup would add
  // hundreds of round trips once the radar cohort is passed in whole.
- const rows=await db.$queryRaw<{tokenId:string;at:Date}[]>`SELECT DISTINCT ON ("tokenId") "tokenId", at
+ const rows=await db.$queryRaw<{tokenId:string;at:Date;holders?:number|null}[]>`SELECT DISTINCT ON ("tokenId") "tokenId", at, holders
   FROM "TokenHolderMetric" WHERE "tokenId" IN (${Prisma.join(unique.map(t=>t.id))}) ORDER BY "tokenId", at DESC`;
  const newest=new Map(rows.map(r=>[r.tokenId,+r.at]));
+ const latestHolders=new Map(rows.flatMap(r=>typeof r.holders==='number'&&Number.isInteger(r.holders)&&r.holders>0?[[r.tokenId,r.holders] as const]:[]));
  const isFresh=(id:string)=>{const at=newest.get(id);return at!=null&&at<=+now&&+now-at<=RADAR_EVIDENCE_LIMITS.holdersMaxAgeMs;};
  const order=(id:string)=>newest.get(id)??-Infinity;
  const cursor=state?.cursor??'';
@@ -149,14 +150,25 @@ export async function refreshHolderFallback(
  let cursorValue=cursor,cooldownUntil:string|null=null;
  // A complete enumeration can lose a race with a mint/burn on a busy token. Retry once
  // before recording it, so a transient inconsistency does not become a missed gate.
- const read=async(mint:string)=>{
+ // Oversized mints (>20K accounts) fall back to finalized getTokenLargestAccounts.
+ const read=async(tokenId:string,mint:string):Promise<{evidence:HolderRpcResult;largestFallback:boolean}>=>{
+  const knownHolders=latestHolders.get(tokenId)??null;
+  if(source.getLargestAccountsFallback&&knownHolders!=null&&knownHolders>HOLDER_RPC_LIMITS.maxAccounts){
+   const largest=await source.getLargestAccountsFallback(mint,knownHolders).catch(():HolderRpcResult=>({ok:false,reason:'UNAVAILABLE'}));
+   return {evidence:largest,largestFallback:true};
+  }
   let evidence=await source.get(mint).catch(():HolderRpcResult=>({ok:false,reason:'UNAVAILABLE'}));
   for(let i=0;i<HOLDER_FALLBACK_LIMITS.transientRetries;i++){
    if(evidence.ok||evidence.reason!=='INVALID_OR_INCOMPLETE'||Date.now()-started>=opts.deadlineMs)break;
    await new Promise(r=>setTimeout(r,HOLDER_FALLBACK_LIMITS.retryDelayMs));
    evidence=await source.get(mint).catch(():HolderRpcResult=>({ok:false,reason:'UNAVAILABLE'}));
   }
-  return evidence;
+  if(!evidence.ok&&evidence.reason==='TOO_LARGE'&&source.getLargestAccountsFallback&&Date.now()-started<opts.deadlineMs){
+   const observed=Math.max(HOLDER_RPC_LIMITS.maxAccounts,knownHolders??0);
+   const largest=await source.getLargestAccountsFallback(mint,observed).catch(():HolderRpcResult=>({ok:false,reason:'UNAVAILABLE'}));
+   return {evidence:largest,largestFallback:true};
+  }
+  return {evidence,largestFallback:false};
  };
  for(const token of ordered){
   if(isFresh(token.id)||attempts[token.id])continue;
@@ -168,14 +180,16 @@ export async function refreshHolderFallback(
   out.holderFallbackAttempts++;persisted[token.id]={at:checked.toISOString(),ok:false};cursorValue=token.id;
   const claim={cursor:cursorValue,attempts:persisted,cooldownUntil};
   await db.systemSetting.upsert({where:{key:progressKey},create:{key:progressKey,value:claim},update:{value:claim}});
-  const evidence=await read(token.mint);
+  const {evidence,largestFallback}=await read(token.id,token.mint);
   if(evidence.failedOver)out.holderFallbackFailovers++;
   const retrievedAt=retrievedAtClock();
   if(evidence.ok&&evidence.mint===token.mint&&+evidence.sourceAt<=+retrievedAt&&+retrievedAt-+evidence.sourceAt<=RADAR_EVIDENCE_LIMITS.holdersMaxAgeMs){
    // Do not borrow developer ownership or smart-wallet counts from an older observation.
    await db.$transaction(async tx=>{
     const metric=await tx.tokenHolderMetric.create({data:{tokenId:token.id,holders:evidence.holders,top10Pct:evidence.top10Pct,devHoldingPct:null,at:evidence.sourceAt}});
-    const value={mint:token.mint,metricId:metric.id,source:'solana-rpc',sourceAt:evidence.sourceAt.toISOString(),retrievedAt:retrievedAt.toISOString(),slot:evidence.slot,program:evidence.program,accounts:evidence.accounts,holders:evidence.holders,top10Pct:evidence.top10Pct,devHoldingPct:null,basis:'positive-balance-owners-including-pools',complete:true};
+    const value=largestFallback
+     ? {mint:token.mint,metricId:metric.id,source:'solana-rpc-largest',sourceAt:evidence.sourceAt.toISOString(),retrievedAt:retrievedAt.toISOString(),slot:evidence.slot,program:evidence.program,accounts:evidence.accounts,holders:evidence.holders,top10Pct:evidence.top10Pct,devHoldingPct:null,basis:'rpc-largest-accounts-fallback',complete:false}
+     : {mint:token.mint,metricId:metric.id,source:'solana-rpc',sourceAt:evidence.sourceAt.toISOString(),retrievedAt:retrievedAt.toISOString(),slot:evidence.slot,program:evidence.program,accounts:evidence.accounts,holders:evidence.holders,top10Pct:evidence.top10Pct,devHoldingPct:null,basis:'positive-balance-owners-including-pools',complete:true};
     await tx.systemSetting.create({data:{key:`research.holderMetric.${metric.id}`,value}});
     const key=`research.holders.${token.id}`;await tx.systemSetting.upsert({where:{key},create:{key,value},update:{value}});
    },{timeout:30_000,maxWait:10_000});out.holderFallbackWritten++;persisted[token.id]={at:retrievedAt.toISOString(),ok:true};
