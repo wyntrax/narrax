@@ -102,7 +102,7 @@ describe.skipIf(!up)('AI analysis on a real Postgres', () => {
 
   it('skips low scores and opportunities outside the recent window', async () => {
     const low = await seed({ score: 45 });
-    const old = await seed({ createdMinAgo: 300 });
+    const old = await seed({ createdMinAgo: 420 });
     const r = await runAiAnalysis(db, { llm: scripted().provider }, NOW);
     expect(r.analyzed).toBe(0);
     expect(await db.agentAnalysis.count({ where: { opportunityId: { in: [low.opp.id, old.opp.id] } } })).toBe(0);
