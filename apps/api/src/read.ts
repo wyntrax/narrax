@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { PrismaClient } from '@narra/database';
+import { Prisma, type PrismaClient } from '@narra/database';
 import type {MarketQuoteSource} from '@narra/market-data';
 import {isSolanaAddress,tokenImageUrl} from '@narra/shared';
 import { makeAuthenticate, type AccountDeps } from './account';
@@ -379,10 +379,12 @@ export function registerReadRoutes(app: FastifyInstance, deps: Pick<AccountDeps,
       ...(term?{OR:[{address:{startsWith:term}},{label:{contains:term,mode:'insensitive' as const}}]}:{}),
     };
     const scanTake = q.data.excludeAutomated === 'true' ? Math.min(200, q.data.limit * 4) : q.data.limit + 1;
+    // Defer heavy trade aggregates until after excludeAutomated filtering and page slicing.
+    // Running per-wallet trade count + latest-trade subqueries across 120-200 wallets timed out in production.
     const rows = await db.trackedWallet.findMany({
       where: { ...walletWhere,...(scoreIds?{id:{in:scoreIds}}:{}) }, orderBy: [{createdAt:'desc'},{id:'asc'}], take: scanTake,
       ...(!scoreIds&&q.data.cursor ? { cursor: { id: q.data.cursor }, skip: 1 } : {}),
-      include: { profile: true, metrics: { where: { window: '30D' }, orderBy: { computedAt: 'desc' }, take: 1 }, cluster: { select: { id: true, confidence: true } },trades:{orderBy:[{at:'desc'},{id:'desc'}],take:1,select:{at:true}},_count:{select:{trades:true}} },
+      include: { profile: true, metrics: { where: { window: '30D' }, orderBy: { computedAt: 'desc' }, take: 1 }, cluster: { select: { id: true, confidence: true } } },
     });
     if(scoreIds)rows.sort((a,b)=>scoreIds.indexOf(a.id)-scoreIds.indexOf(b.id));
     const allIntel = await db.systemSetting.findMany({where:{key:{in:rows.map(w=>`wallet.intelligence.${w.id}`)}}});
@@ -391,23 +393,36 @@ export function registerReadRoutes(app: FastifyInstance, deps: Pick<AccountDeps,
       ? rows.filter(w => (progressByKey.get(`wallet.intelligence.${w.id}`) as { automation?: { automated?: unknown } } | null)?.automation?.automated !== true)
       : rows;
     const page = filteredRows.slice(0, q.data.limit);
-    const [qualifications, totalWallets, withProfileCount] = await Promise.all([
+    const pageIds = page.map(w => w.id);
+    const [qualifications, totalWallets, withProfileCount, tradeStats] = await Promise.all([
       walletQualifications(db,page,now()),
       db.trackedWallet.count({ where: walletWhere }),
       db.trackedWallet.count({ where: { ...walletWhere, profile: { isNot: null } } }),
+      pageIds.length && typeof db.$queryRaw === 'function'
+        ? db.$queryRaw<{ walletId: string; lastTradeAt: Date | null; observedTrades: number }[]>(Prisma.sql`
+            SELECT "walletId", MAX("at") AS "lastTradeAt", COUNT(*)::int AS "observedTrades"
+            FROM "WalletTrade"
+            WHERE "walletId" IN (${Prisma.join(pageIds)})
+            GROUP BY "walletId"
+          `)
+        : Promise.resolve([]),
     ]);
+    const tradeStatsByWallet = new Map(tradeStats.map(s => [s.walletId, s]));
     return {
       nextCursor: filteredRows.length > q.data.limit ? page[page.length - 1]!.id : null,
       summary: { total: totalWallets, withProfile: withProfileCount, awaitingProfile: Math.max(0, totalWallets - withProfileCount) },
-      items: page.map((w) => ({
-        address: w.address, label: w.label, score: w.profile?.score??null, leaderScore: w.profile?.leaderScore??null, style: w.profile?.style??null,
-        researchReview: w.researchReview, qualification: qualifications.get(w.id),
-        source:w.source,profileAt:w.profile?.updatedAt??null,metricsAt:w.metrics[0]?.computedAt??null,evidenceStatus:'UNVERIFIED',trackedSince:w.createdAt,lastTradeAt:w.trades[0]?.at??null,observedTrades:w._count.trades,intelligence:progressByKey.get(`wallet.intelligence.${w.id}`)??null,
-        medianHoldSeconds: w.profile?.medianHoldSeconds??null, bestPattern: w.profile?.bestPattern??null, weakPattern: w.profile?.weakPattern??null,
-        winRate: w.metrics[0]?.winRate ?? null, pnl30dSol: n(w.metrics[0]?.pnlSol), closedTrades: w.metrics[0]?.closedTrades ?? null, avgRoi: w.metrics[0]?.avgRoi ?? null,
-        // Cluster links are inferred, so confidence is always returned with them.
-        cluster: w.cluster,
-      })),
+      items: page.map((w) => {
+        const stats = tradeStatsByWallet.get(w.id);
+        return {
+          address: w.address, label: w.label, score: w.profile?.score??null, leaderScore: w.profile?.leaderScore??null, style: w.profile?.style??null,
+          researchReview: w.researchReview, qualification: qualifications.get(w.id),
+          source:w.source,profileAt:w.profile?.updatedAt??null,metricsAt:w.metrics[0]?.computedAt??null,evidenceStatus:'UNVERIFIED',trackedSince:w.createdAt,lastTradeAt:stats?.lastTradeAt??null,observedTrades:stats?.observedTrades??0,intelligence:progressByKey.get(`wallet.intelligence.${w.id}`)??null,
+          medianHoldSeconds: w.profile?.medianHoldSeconds??null, bestPattern: w.profile?.bestPattern??null, weakPattern: w.profile?.weakPattern??null,
+          winRate: w.metrics[0]?.winRate ?? null, pnl30dSol: n(w.metrics[0]?.pnlSol), closedTrades: w.metrics[0]?.closedTrades ?? null, avgRoi: w.metrics[0]?.avgRoi ?? null,
+          // Cluster links are inferred, so confidence is always returned with them.
+          cluster: w.cluster,
+        };
+      }),
     };
   });
 
