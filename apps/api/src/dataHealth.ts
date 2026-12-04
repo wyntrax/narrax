@@ -43,7 +43,7 @@ const elapsed=(at:string|null,now:Date)=>at?Math.max(0,Math.round((+now-Date.par
 /** Read-only operational evidence. Absence of trades is not evidence of a broken
  * webhook, and a successful sync is not an endpoint/delivery connectivity test. */
 export async function dataHealth(db:PrismaClient,ports:HealthPorts,now:Date){
- const since=new Date(+now-30*86400000),recent=new Date(+now-3600000);
+ const since=new Date(+now-30*86400000),recent=new Date(+now-6*3600000);
  // Market coverage is measured on the tokens the product actually researches: active
  // narrative links and the recent social handoff. The oldest 2,000 rows included dead
  // or unsupported tokens and made coverage look broken when collection was healthy.
@@ -59,8 +59,8 @@ export async function dataHealth(db:PrismaClient,ports:HealthPorts,now:Date){
   db.token.count({where:marketScope}),
   db.token.findMany({where:marketScope,orderBy:{id:'asc'},take:SCAN_LIMIT,select:{id:true,mint:true,symbol:true,metrics:{orderBy:{at:'desc'},take:1,select:{id:true}}}}),
   db.token.count({where:{OR:[{symbol:'UNKNOWN'},{name:'Unknown'}]}}),
-  db.opportunity.count({where:{createdAt:{gte:recent,lte:now},score:{gte:50},analyses:{none:{}}}}),
-  db.opportunity.count({where:{createdAt:{gte:recent,lte:now},score:{lt:50},analyses:{none:{}}}}),
+  db.opportunity.count({where:{createdAt:{gte:recent,lte:now},score:{gte:35},analyses:{none:{}}}}),
+  db.opportunity.count({where:{createdAt:{gte:recent,lte:now},score:{lt:35},analyses:{none:{}}}}),
   db.opportunity.count({where:{createdAt:{lt:recent},analyses:{none:{}}}}),
   loadAiConfig(db),aiEnabled(db),tokensUsedToday(db,now),
  ]);
