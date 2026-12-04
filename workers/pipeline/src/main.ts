@@ -302,7 +302,7 @@ async function main(): Promise<void> {
         }));
       }
       if(process.env.TELEGRAM_HEALTH_NOTICES!=='false'&&!summary.sent&&!summary.failed&&!summary.stopped){
-        const health=await deliverTelegramFeedHealth(db,{chatId:config.chatId,transport,dryRun:false});
+        const health=await deliverTelegramFeedHealth(db,{chatId:config.healthChatId||config.chatId,transport,dryRun:false});
         if(health.sent||health.reason==='SEND_FAILED')console.log(JSON.stringify({msg:'telegram_feed_health',...health}));
       }
       return JSON.stringify(summary);

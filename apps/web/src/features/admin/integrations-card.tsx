@@ -9,7 +9,7 @@ import type {AdminApi} from './api';
 import type {Integrations} from './contracts';
 import './integrations-card.css';
 
-type Form={telegramEnabled:boolean;chatId:string;botToken:string;maxAgeMin:string;maxPerRun:string;sendDelayMs:string;allowUnknownSafety:boolean;tregEnabled:boolean;tregToken:string;tregOrg:string;wyntraxEnabled:boolean;wyntraxApiUrl:string;wyntraxApiKey:string;wyntraxCreatorId:string;coingeckoEnabled:boolean;coingeckoApiKey:string;coingeckoBaseUrl:string;coingeckoMinIntervalMs:string;coingeckoMaxInfoCalls:string};
+type Form={telegramEnabled:boolean;chatId:string;healthChatId:string;botToken:string;maxAgeMin:string;maxPerRun:string;sendDelayMs:string;allowUnknownSafety:boolean;tregEnabled:boolean;tregToken:string;tregOrg:string;wyntraxEnabled:boolean;wyntraxApiUrl:string;wyntraxApiKey:string;wyntraxCreatorId:string;coingeckoEnabled:boolean;coingeckoApiKey:string;coingeckoBaseUrl:string;coingeckoMinIntervalMs:string;coingeckoMaxInfoCalls:string};
 
 const DEFAULT_WYNTRAX={enabled:{value:false,source:'default' as const},apiUrl:{value:'https://wyntrax.xyz',source:'default' as const},apiKey:{configured:false,source:'default' as const},creatorId:{value:null,source:'default' as const}};
 const DEFAULT_COINGECKO={enabled:{value:false,source:'default' as const},apiKey:{configured:false,source:'default' as const},baseUrl:{value:'https://pro-api.coingecko.com/api/v3/onchain',source:'default' as const},minIntervalMs:{value:1200,source:'default' as const},maxInfoCallsPerRun:{value:40,source:'default' as const}};
@@ -21,6 +21,7 @@ const fromView=(view:Integrations):Form=>{
   return {
     telegramEnabled:view.telegram.enabled.value,
     chatId:text(view.telegram.chatId.value),
+    healthChatId:text(view.telegram.healthChatId?.value??null),
     botToken:'',
     maxAgeMin:number(view.telegram.maxAgeMin.value),
     maxPerRun:number(view.telegram.maxPerRun.value),
@@ -59,6 +60,7 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
     const payload:Record<string,unknown>={};
     if(form.telegramEnabled!==baseline.telegram.enabled.value)payload['integrations.telegram.enabled']=form.telegramEnabled;
     if(form.chatId.trim()!==text(baseline.telegram.chatId.value))payload['integrations.telegram.chat_id']=form.chatId.trim();
+    if(form.healthChatId.trim()!==text(baseline.telegram.healthChatId?.value??null))payload['integrations.telegram.health_chat_id']=form.healthChatId.trim();
     if(form.botToken.trim())payload['integrations.telegram.bot_token']=form.botToken.trim();
     if(form.maxAgeMin!==number(baseline.telegram.maxAgeMin.value))payload['integrations.telegram.max_age_min']=digits(form.maxAgeMin);
     if(form.maxPerRun!==number(baseline.telegram.maxPerRun.value))payload['integrations.telegram.max_per_run']=digits(form.maxPerRun);
@@ -86,6 +88,7 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
   const valid=parsed.success&&changed&&!!reason.trim();
   const save=useMutation({mutationFn:()=>api.saveIntegrations(parsed.success?payload:{},reason.trim()),onSuccess:next=>{setBaseline(next);setForm(fromView(next));setReason('');}});
   const chatValid=TelegramChatId.safeParse(form.chatId.trim()).success;
+  const healthChatValid=!form.healthChatId.trim()||TelegramChatId.safeParse(form.healthChatId.trim()).success;
   const tokenAvailable=!!form.botToken.trim()||baseline.telegram.botToken.configured;
   const test=useMutation({mutationFn:()=>api.testTelegram(form.chatId.trim()||undefined,form.botToken.trim()||undefined)});
   const cgState=baseline.coingecko??DEFAULT_COINGECKO;
@@ -111,6 +114,7 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
     <fieldset className="integrations-group"><legend><b>{t('telegram')}</b></legend><small>{t('telegramHelp')}</small>
       <label className="admin-check"><input type="checkbox" checked={form.telegramEnabled} onChange={event=>set('telegramEnabled',event.target.checked)}/><span><b>{t('enabled')}</b><small>{t('telegramEnabledHelp')}</small></span></label>
       <div className="admin-field"><label htmlFor="integration-chat">{t('chatId')}</label><input id="integration-chat" value={form.chatId} maxLength={100} placeholder="-1001234567890" onChange={event=>set('chatId',event.target.value.trim())} aria-invalid={!chatValid}/><small>{t('chatIdHelp')} · {t('source')}: {source(baseline.telegram.chatId.source)}</small></div>
+      <div className="admin-field"><label htmlFor="integration-health-chat">{t('healthChatId')}</label><input id="integration-health-chat" value={form.healthChatId} maxLength={100} placeholder="-1001234567890" onChange={event=>set('healthChatId',event.target.value.trim())} aria-invalid={!healthChatValid}/><small>{t('healthChatIdHelp')} · {t('source')}: {source(baseline.telegram.healthChatId?.source??'default')}</small></div>
       <div className="admin-field"><label htmlFor="integration-bot-token">{t('botToken')}</label><input id="integration-bot-token" type="password" autoComplete="off" spellCheck={false} maxLength={300} value={form.botToken} placeholder={baseline.telegram.botToken.configured?t('tokenSaved'):t('tokenMissing')} onChange={event=>set('botToken',event.target.value)}/><small>{t('botTokenHelp')} · {t('current')}: {baseline.telegram.botToken.configured?t('configured'):t('notConfigured')} ({source(baseline.telegram.botToken.source)})</small></div>
       <div className="admin-field"><label htmlFor="integration-max-age">{t('maxAge')}</label><input id="integration-max-age" inputMode="numeric" value={form.maxAgeMin} onChange={event=>set('maxAgeMin',event.target.value.trim())}/></div>
       <div className="admin-field"><label htmlFor="integration-max-run">{t('maxPerRun')}</label><input id="integration-max-run" inputMode="numeric" value={form.maxPerRun} onChange={event=>set('maxPerRun',event.target.value.trim())}/></div>

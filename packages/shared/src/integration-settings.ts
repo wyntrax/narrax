@@ -10,6 +10,8 @@ import { z } from 'zod';
 export const TelegramBotToken = z.string().trim().min(1).max(300);
 // A numeric chat id (groups are negative, for example -1001234567890) or a public @channel name.
 export const TelegramChatId = z.string().trim().min(1).max(100).regex(/^(?:-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/);
+// Empty clears the optional health/status group override so it falls back to the main chat_id.
+export const TelegramOptionalChatId = z.union([z.literal(''), TelegramChatId]);
 export const TregToken = z.string().trim().min(1).max(500);
 // Empty clears the optional organisation header without falling back to an environment value.
 export const TregOrg = z.string().trim().max(200);
@@ -31,6 +33,7 @@ export const INTEGRATION_SETTING_SCHEMAS = {
   'integrations.telegram.enabled': z.boolean(),
   'integrations.telegram.bot_token': TelegramBotToken,
   'integrations.telegram.chat_id': TelegramChatId,
+  'integrations.telegram.health_chat_id': TelegramOptionalChatId,
   // A call older than this is not worth posting. 1 day is the practical ceiling for a research alert.
   'integrations.telegram.max_age_min': z.number().int().min(1).max(1_440),
   'integrations.telegram.max_per_run': z.number().int().min(1).max(20),
@@ -70,6 +73,8 @@ export interface TelegramIntegrationSettings {
   enabled: Sourced<boolean>;
   botToken: Sourced<string>;
   chatId: Sourced<string>;
+  /** Optional separate group chat ID for operational NARRAX FEED HEALTH notices. Blank falls back to chatId. */
+  healthChatId: Sourced<string>;
   maxAgeMin: Sourced<number>;
   maxPerRun: Sourced<number>;
   sendDelayMs: Sourced<number>;
@@ -213,6 +218,7 @@ export function effectiveIntegrations(rows: readonly IntegrationRow[], env: Reco
       enabled: telegramEnabled,
       botToken: pickText('integrations.telegram.bot_token', env.TELEGRAM_BOT_TOKEN ?? ''),
       chatId: pickText('integrations.telegram.chat_id', env.TELEGRAM_CHAT_ID ?? ''),
+      healthChatId: pickText('integrations.telegram.health_chat_id', env.TELEGRAM_HEALTH_CHAT_ID ?? ''),
       maxAgeMin: pickNumber('integrations.telegram.max_age_min', env.TELEGRAM_MAX_AGE_MIN, 15),
       maxPerRun: pickNumber('integrations.telegram.max_per_run', env.TELEGRAM_MAX_PER_RUN, 10),
       sendDelayMs: pickNumber('integrations.telegram.send_delay_ms', env.TELEGRAM_SEND_DELAY_MS, 1_200, true),
