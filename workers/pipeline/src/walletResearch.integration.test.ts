@@ -153,7 +153,7 @@ it('enforces authentication, research access and admin review; approval cannot f
   const w=await db.trackedWallet.create({data:{address:`${tag}Review`.padEnd(40,'1')}});wallets.push(w.id);
   expect((await app.inject({url:'/v1/admin/wallet-research/health',headers:publicHeaders})).statusCode).toBe(403);
   const health=await app.inject({url:'/v1/admin/wallet-research/health',headers:adminHeaders});
-  expect(health.statusCode).toBe(200);expect(typeof health.json().enabled).toBe('boolean');expect(health.json().rules.version).toBe(1);
+  expect(health.statusCode).toBe(200);expect(typeof health.json().enabled).toBe('boolean');expect(health.json().rules.version).toBe(2);
   const url=`/v1/admin/wallets/${w.address}/research-review`,payload={status:'APPROVED',reason:'Inspect sampled evidence'};
   expect((await app.inject({method:'POST',url,headers:publicHeaders,payload})).statusCode).toBe(403);
   const response=await app.inject({method:'POST',url,headers:adminHeaders,payload});
