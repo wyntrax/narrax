@@ -15,7 +15,10 @@ function hasPerformanceConfidence(band: WalletPerformance['bands'][number]): boo
   return (band.profitFactor ?? 0) >= 1.8 && (band.winRate ?? 0) >= 0.35 && (band.deadBagPositions ?? 0) === 0;
 }
 
-export function rankingReasons(performance: WalletPerformance, band: WalletPerformance['bands'][number], history: unknown, now: Date, linked: boolean, developer: boolean, minMedianPositionSol = 0.01, automated = false) {
+/** Minimum conviction size (SOL) required for REVIEW_READY so micro-bet spray wallets never qualify. */
+export const REVIEW_MIN_POSITION_SOL = 0.1;
+
+export function rankingReasons(performance: WalletPerformance, band: WalletPerformance['bands'][number], history: unknown, now: Date, linked: boolean, developer: boolean, minMedianPositionSol = REVIEW_MIN_POSITION_SOL, automated = false) {
   const reasons: string[] = [];
   const scope = performance.bands?.find((b) => b.band === 'ALL') ?? band;
   const { historyComplete, deepLiveSample } = walletHistoryCoverage(performance, history, now, band);
@@ -23,17 +26,21 @@ export function rankingReasons(performance: WalletPerformance, band: WalletPerfo
   if (!isFreshTimestamp(performance.checkedAt,now,45*60_000)) reasons.push('PERFORMANCE_STALE');
   if (!isFreshTimestamp(performance.lastTradeAt,now,7*86_400_000)) reasons.push('ACTIVITY_STALE');
   if (performance.capped) reasons.push('TRADE_LIMIT');
-  const unmatchedLimit = scope.closedPositions >= 100 ? Math.floor(scope.closedPositions * 0.015) : 0;
+  const unmatchedLimit = scope.closedPositions >= 10 ? Math.floor(scope.closedPositions * 0.1) : 0;
   if (performance.invalidTrades || performance.unmatchedSells > unmatchedLimit) reasons.push('INCOMPLETE_COST_BASIS');
-  const minBandCloses = scope !== band && scope.closedPositions >= 20 && scope.closedTokens >= 5 && scope.observedDays >= 7 ? 5 : 20;
-  if (scope.closedPositions < 20 || band.closedPositions < minBandCloses || band.closedTokens < 5 || band.observedDays < 7) reasons.push('SMALL_SAMPLE');
+  const minBandCloses = scope !== band && scope.closedPositions >= 10 && scope.closedTokens >= 3 && scope.observedDays >= 3 ? 5 : 10;
+  if (scope.closedPositions < 10 || band.closedPositions < minBandCloses || band.closedTokens < 3 || band.observedDays < 3) reasons.push('SMALL_SAMPLE');
+  const effectiveMinSize = minMedianPositionSol === 0 ? 0 : Math.max(minMedianPositionSol, REVIEW_MIN_POSITION_SOL);
   if (band.medianClosedPositionSol == null) reasons.push('POSITION_SIZE_UNKNOWN');
-  else if (new Prisma.Decimal(band.medianClosedPositionSol).lt(minMedianPositionSol)) reasons.push('SMALL_POSITIONS');
+  else if (effectiveMinSize > 0 && new Prisma.Decimal(band.medianClosedPositionSol).lt(effectiveMinSize)) reasons.push('SMALL_POSITIONS');
   if (band.realisedPnlSol===null || new Prisma.Decimal(band.realisedPnlSol).lte(0) || (band.medianRoi??0)<=0) reasons.push('POSITIVE_RESULTS_REQUIRED');
-  if ((band.deadBagPositions??0)>0 && band.deadBagCostSol!=null && band.realisedPnlSol!=null && new Prisma.Decimal(band.realisedPnlSol).minus(band.deadBagCostSol).lte(0)) reasons.push('DEAD_BAG_OVERHANG');
+  const deadBags = band.deadBagPositions ?? 0;
+  const deadBagCostExceedsPnl = deadBags > 0 && band.deadBagCostSol != null && band.realisedPnlSol != null && new Prisma.Decimal(band.realisedPnlSol).minus(band.deadBagCostSol).lte(0);
+  const excessiveDeadBags = deadBags >= 10 && deadBags / Math.max(1, band.closedPositions) >= 0.25;
+  if (deadBagCostExceedsPnl || excessiveDeadBags) reasons.push('DEAD_BAG_OVERHANG');
   if (!hasPerformanceConfidence(band)) reasons.push('LOW_WIN_CONFIDENCE');
   const smallCap = performance.bands?.find((b) => b.band === 'SMALL_CAP');
-  const smallCapProven = !!smallCap && smallCap.closedPositions >= 5 && smallCap.closedTokens >= 5 && smallCap.observedDays >= 7 &&
+  const smallCapProven = !!smallCap && smallCap.closedPositions >= 5 && smallCap.closedTokens >= 3 && smallCap.observedDays >= 3 &&
     hasPerformanceConfidence(smallCap) && smallCap.realisedPnlSol !== null &&
     new Prisma.Decimal(smallCap.realisedPnlSol).gt(0) && (smallCap.medianRoi ?? 0) > 0 && (smallCap.fastCloseRate ?? 0) <= 0.5;
   const knownCapSample = (scope.entryCapKnownPositions ?? 0) >= 5;

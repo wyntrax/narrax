@@ -54,4 +54,24 @@ describe('detectAutomation', () => {
     expect(res.automated).toBe(true);
     expect(res.reasons).toEqual(expect.arrayContaining(['HIGH_FREQUENCY', 'SNIPER_EXITS']));
   });
+
+  it('flags 0.015-0.02 SOL micro-bet spray bots with many open trash bags (A4Lhz pattern)', () => {
+    const trades: TradeRow[] = [];
+    // 120 closed micro-bet flips at 0.016 SOL (sits above old 0.01 floor but below 0.05 floor)
+    for (let i = 0; i < 120; i++) {
+      const start = i * 3_600_000;
+      const hold = (15 + (i % 5) * 7) * 60_000;
+      trades.push({ wallet: 'micro-bot', token: `win-${i}`, side: 'BUY', sol: 0.016, qty: 1000, at: t(start) });
+      trades.push({ wallet: 'micro-bot', token: `win-${i}`, side: 'SELL', sol: 0.08, qty: 1000, at: t(start + hold) });
+    }
+    // 105 unclosed trash bags (below 1.5x of 120, but >= 100 absolute open bags cap)
+    for (let i = 0; i < 105; i++) {
+      trades.push({ wallet: 'micro-bot', token: `bag-${i}`, side: 'BUY', sol: 0.016, qty: 1000, at: t((130 + i) * 600_000) });
+    }
+    const stats = computeWalletStats(trades);
+    const res = detectAutomation(trades, stats);
+    expect(res.automated).toBe(true);
+    expect(res.reasons).toEqual(expect.arrayContaining(['DUST_SPRAY', 'OPEN_BAG_OVERHANG']));
+    expect(res.openPositionCount).toBe(105);
+  });
 });

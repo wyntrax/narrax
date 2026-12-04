@@ -6,28 +6,29 @@ import { median, type TradeRow, type WalletStats } from './stats';
  * distorting leader scores, consensus signals, and intake capacity.
  */
 export const AUTOMATION_RULES = {
-  version: 1,
+  version: 2,
   /** Sustained average trades per active calendar day above this flags high-frequency automation. */
-  maxTradesPerDay: 100,
+  maxTradesPerDay: 60,
   minActiveDaysForFrequency: 2,
-  minTradesForFrequency: 200,
+  minTradesForFrequency: 150,
   /** Share of closed legs exited within 15 seconds (same-block / sniper bot). */
   fastExit15sShare: 0.25,
   /** Share of closed legs exited within 60 seconds. */
   fastExit60sShare: 0.5,
   minClosedForFastExits: 10,
-  /** Micro-dust spray: many buys with median buy size below 0.01 SOL. */
+  /** Micro-bet / dust spray: >= 20 buys with median buy size below 0.05 SOL (catches 0.015-0.02 SOL pump-spray bots). */
   minBuysForDustSpray: 20,
-  dustMedianBuySol: 0.01,
+  dustMedianBuySol: 0.05,
   /** Fixed-timer bot: high sample (>= 50 closes) where >= 50% exit within ±5s of a short (<= 30m) median hold time. */
   minClosedForTimer: 50,
   timerToleranceSeconds: 5,
   timerClusterShare: 0.5,
   maxTimerHoldSeconds: 30 * 60,
-  /** Survivorship-bias spray: leaves far more open bags than closed legs. */
+  /** Survivorship-bias spray: leaves excessive open trash bags relative to closes or >= 100 simultaneous open bags. */
   minClosedForBagOverhang: 20,
-  minOpenForBagOverhang: 50,
-  openToClosedRatio: 2,
+  minOpenForBagOverhang: 40,
+  openToClosedRatio: 1.5,
+  maxAbsoluteOpenBags: 100,
 } as const;
 
 export type AutomationReason =
@@ -116,8 +117,8 @@ export function detectAutomation(trades: TradeRow[], stats: WalletStats): Automa
 
   if (
     n >= R.minClosedForBagOverhang &&
-    openPositionCount >= R.minOpenForBagOverhang &&
-    openPositionCount > n * R.openToClosedRatio
+    (openPositionCount >= R.maxAbsoluteOpenBags ||
+      (openPositionCount >= R.minOpenForBagOverhang && openPositionCount > n * R.openToClosedRatio))
   ) {
     reasons.push('OPEN_BAG_OVERHANG');
   }
