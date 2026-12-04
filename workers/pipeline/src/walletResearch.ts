@@ -4,9 +4,9 @@ import { parseFlowSuitability } from '@narra/shared';
 import { qualifyWallet } from '@narra/smart-money';
 import { walletMarketEvidence } from './walletResearchEvidence';
 
-/** Unvalidated research thresholds. Separate from the existing trading consensus and Early Radar. */
+/** Anti-rug token-flow thresholds. Tightened top-10 cap (60%) keeps concentrated farm launches out of Smart Money flows. */
 export const WALLET_FLOW_LIMITS = { windowMs: 60 * 60_000, newestTradeMs: 15 * 60_000, minEntities: 2,
-  minEntityNetSol: 0.5, minLiquidityUsd: 20_000, minHolders: 50, maxTop10Pct: 80, maxHolderAgeMs: 60 * 60_000,
+  minEntityNetSol: 0.5, minLiquidityUsd: 20_000, minHolders: 50, maxTop10Pct: 60, maxHolderAgeMs: 60 * 60_000,
   maxRiskAgeMs: 60 * 60_000, maxTokens: 100, maxTrades: 10_000, pendingMs: 60 * 60_000, horizons: [1,4,24] } as const;
 
 /** Why a candidate token produced no published flow. Counted in `wallet.research.flowHealth`. */

@@ -3,8 +3,8 @@ import type { TradeRow, WalletStats } from './stats';
 /** Research admission rules, not a profitability guarantee or a change to walletScore.
  * Starting values require forward validation. Costs/transfers outside parsed swaps remain unknown. */
 export const RESEARCH_QUALIFICATION = {
-  version: 1, minClosedLegs: 20, minClosedTokens: 5, minObservedDays: 7,
-  minScore: 60, maxProfileAgeMs: 45 * 60_000, maxHistoryAgeMs: 24 * 3_600_000,
+  version: 2, minClosedLegs: 10, minClosedTokens: 3, minObservedDays: 3,
+  minScore: 55, maxProfileAgeMs: 45 * 60_000, maxHistoryAgeMs: 24 * 3_600_000,
   maxTradeAgeMs: 14 * 86_400_000,
   deepCappedMinClosedLegs: 100, deepCappedMinObservedDays: 21,
 } as const;
@@ -48,7 +48,8 @@ export function qualifyWallet(review: string, active: boolean, sampleValue: unkn
   if (!finite(s.closedTrades) || s.closedTrades < L.minClosedLegs) reasons.push('TOO_FEW_CLOSES');
   if (!finite(s.closedTokens) || s.closedTokens < L.minClosedTokens) reasons.push('TOO_FEW_TOKENS');
   if (!finite(s.observedDays) || s.observedDays < L.minObservedDays) reasons.push('SHORT_SAMPLE');
-  const unmatchedLimit = finite(s.closedTrades) && s.closedTrades >= 100 ? Math.floor(s.closedTrades * 0.015) : 0;
+  // Real Solana wallets routinely sell airdrops, transfers, or pre-30d positions; allow <=10% unmatched sells.
+  const unmatchedLimit = finite(s.closedTrades) && s.closedTrades >= L.minClosedLegs ? Math.floor(s.closedTrades * 0.1) : 0;
   const unmatched = finite(s.unmatchedSells) ? s.unmatchedSells : Infinity;
   const excess = finite(s.excessSellUnits) ? s.excessSellUnits : Infinity;
   if (unmatched < 0 || excess < 0 || Math.max(unmatched, excess) > unmatchedLimit) reasons.push('INCOMPLETE_COST_BASIS');
@@ -57,7 +58,7 @@ export function qualifyWallet(review: string, active: boolean, sampleValue: unkn
   if (!fresh(s.lastTradeAt, now, L.maxTradeAgeMs)) reasons.push('ACTIVITY_STALE_OR_MISSING');
   const historyScanned = finite(h.scanned) ? h.scanned : 0;
   const historySkipped = finite(h.skipped) ? h.skipped : Infinity;
-  const historySkipLimit = historyScanned >= 100 ? Math.floor(historyScanned * 0.01) : 0;
+  const historySkipLimit = historyScanned >= 10 ? Math.floor(historyScanned * 0.1) : 0;
   const skippedAcceptable = historySkipped >= 0 && historySkipped <= historySkipLimit;
   const fullUncappedHistory = fresh(h.checkedAt, now, L.maxHistoryAgeMs) && h.capped === false && skippedAcceptable && h.windowDays === 30 &&
     fresh(h.coveredTo, now, L.maxHistoryAgeMs) && typeof h.coveredFrom === 'string' && typeof h.coveredTo === 'string' &&
