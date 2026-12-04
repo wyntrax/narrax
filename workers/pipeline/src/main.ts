@@ -291,6 +291,8 @@ async function main(): Promise<void> {
       const summary = await deliverEarlyRadarTelegram(db, {
         chatId: config.chatId, transport, dryRun: false,
         maxAgeMs: config.maxAgeMs, limit: config.limit, delayMs: config.delayMs,
+        requireSafetyPass: config.allowUnknownSafety === false,
+        includeAiBuy: true,
       });
       if (summary.lastError || summary.sent || summary.failed || summary.stopped) {
         console.log(JSON.stringify({

@@ -35,6 +35,7 @@ export const INTEGRATION_SETTING_SCHEMAS = {
   'integrations.telegram.max_age_min': z.number().int().min(1).max(1_440),
   'integrations.telegram.max_per_run': z.number().int().min(1).max(20),
   'integrations.telegram.send_delay_ms': z.number().int().min(0).max(60_000),
+  'integrations.telegram.allow_unknown_safety': z.boolean(),
   'integrations.treg.enabled': z.boolean(),
   'integrations.treg.token': TregToken,
   'integrations.treg.org': TregOrg,
@@ -72,6 +73,8 @@ export interface TelegramIntegrationSettings {
   maxAgeMin: Sourced<number>;
   maxPerRun: Sourced<number>;
   sendDelayMs: Sourced<number>;
+  /** When true, Telegram posts PASS and UNKNOWN safety alerts (BLOCK rugs are always withheld). */
+  allowUnknownSafety: Sourced<boolean>;
 }
 
 export interface TregIntegrationSettings {
@@ -161,6 +164,15 @@ export function effectiveIntegrations(rows: readonly IntegrationRow[], env: Reco
         ? sourced(true, 'environment')
         : sourced(true, 'default');
 
+  const storedAllowUnknown = get('integrations.telegram.allow_unknown_safety');
+  const telegramAllowUnknown = storedAllowUnknown !== undefined
+    ? sourced(storedAllowUnknown as boolean, 'database')
+    : envText(env.TELEGRAM_ALLOW_UNKNOWN_SAFETY).toLowerCase() === 'false'
+      ? sourced(false, 'environment')
+      : env.TELEGRAM_ALLOW_UNKNOWN_SAFETY != null && envText(env.TELEGRAM_ALLOW_UNKNOWN_SAFETY) !== ''
+        ? sourced(true, 'environment')
+        : sourced(true, 'default');
+
   const storedTregEnabled = get('integrations.treg.enabled');
   const tregEnabled = storedTregEnabled !== undefined
     ? sourced(storedTregEnabled as boolean, 'database')
@@ -204,6 +216,7 @@ export function effectiveIntegrations(rows: readonly IntegrationRow[], env: Reco
       maxAgeMin: pickNumber('integrations.telegram.max_age_min', env.TELEGRAM_MAX_AGE_MIN, 15),
       maxPerRun: pickNumber('integrations.telegram.max_per_run', env.TELEGRAM_MAX_PER_RUN, 10),
       sendDelayMs: pickNumber('integrations.telegram.send_delay_ms', env.TELEGRAM_SEND_DELAY_MS, 1_200, true),
+      allowUnknownSafety: telegramAllowUnknown,
     },
     treg: {
       enabled: tregEnabled,

@@ -8,13 +8,13 @@ const base: EarlyInputs = {
 };
 
 describe('early radar', () => {
-  it('keeps the $50K ceiling and $5K-$10K pre-pump entry window', () => {
+  it('keeps the $250K ceiling and $5K-$250K early alpha entry window', () => {
     expect(evaluateEarly('trencher', { ...base, marketCapUsd: 5_000, liquidityUsd: 2_500 }).eligible).toBe(true);
-    expect(evaluateEarly('trencher', { ...base, marketCapUsd: 49_999, liquidityUsd: 8_000 }).eligible).toBe(true);
+    expect(evaluateEarly('trencher', { ...base, marketCapUsd: 249_999, liquidityUsd: 35_000 }).eligible).toBe(true);
     expect(evaluateEarly('trencher', { ...base, marketCapUsd: 8_000, liquidityUsd: 3_000 }).components.roomToRun)
-      .toBeGreaterThan(evaluateEarly('trencher', { ...base, marketCapUsd: 45_000, liquidityUsd: 8_000 }).components.roomToRun);
-    for (const cap of [EARLY_RULES.maxMarketCapUsd, 100_000, 250_000]) {
-      const r = evaluateEarly('trencher', { ...base, marketCapUsd: cap, liquidityUsd: 30_000 });
+      .toBeGreaterThan(evaluateEarly('trencher', { ...base, marketCapUsd: 120_000, liquidityUsd: 20_000 }).components.roomToRun);
+    for (const cap of [EARLY_RULES.maxMarketCapUsd, 300_000, 500_000]) {
+      const r = evaluateEarly('trencher', { ...base, marketCapUsd: cap, liquidityUsd: 80_000 });
       expect(r).toMatchObject({ eligible: false, score: 0, tier: 'EXCLUDED' });
       expect(r.reasons).toContain('ABOVE_MARKET_CAP_CEILING');
     }
@@ -33,7 +33,7 @@ describe('early radar', () => {
     expect(evaluateEarly('trencher', { ...base, marketCapUsd: NaN }).reasons).toEqual(['MARKET_DATA_MISSING']);
   });
   it('holder profile is stricter than trencher on age, holders, concentration and dev share', () => {
-    const young = { ...base, tokenAgeMinutes: 90, holders: 45, top10Pct: 45, devHoldingPct: 8, liquidityUsd: 2_500 };
+    const young = { ...base, tokenAgeMinutes: 90, holders: 45, top10Pct: 55, devHoldingPct: 8, liquidityUsd: 2_500 };
     expect(evaluateEarly('trencher', young).eligible).toBe(true);
     const h = evaluateEarly('holder', young);
     expect(h.eligible).toBe(false);

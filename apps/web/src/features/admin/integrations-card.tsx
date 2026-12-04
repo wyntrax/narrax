@@ -9,7 +9,7 @@ import type {AdminApi} from './api';
 import type {Integrations} from './contracts';
 import './integrations-card.css';
 
-type Form={telegramEnabled:boolean;chatId:string;botToken:string;maxAgeMin:string;maxPerRun:string;sendDelayMs:string;tregEnabled:boolean;tregToken:string;tregOrg:string;wyntraxEnabled:boolean;wyntraxApiUrl:string;wyntraxApiKey:string;wyntraxCreatorId:string;coingeckoEnabled:boolean;coingeckoApiKey:string;coingeckoBaseUrl:string;coingeckoMinIntervalMs:string;coingeckoMaxInfoCalls:string};
+type Form={telegramEnabled:boolean;chatId:string;botToken:string;maxAgeMin:string;maxPerRun:string;sendDelayMs:string;allowUnknownSafety:boolean;tregEnabled:boolean;tregToken:string;tregOrg:string;wyntraxEnabled:boolean;wyntraxApiUrl:string;wyntraxApiKey:string;wyntraxCreatorId:string;coingeckoEnabled:boolean;coingeckoApiKey:string;coingeckoBaseUrl:string;coingeckoMinIntervalMs:string;coingeckoMaxInfoCalls:string};
 
 const DEFAULT_WYNTRAX={enabled:{value:false,source:'default' as const},apiUrl:{value:'https://wyntrax.xyz',source:'default' as const},apiKey:{configured:false,source:'default' as const},creatorId:{value:null,source:'default' as const}};
 const DEFAULT_COINGECKO={enabled:{value:false,source:'default' as const},apiKey:{configured:false,source:'default' as const},baseUrl:{value:'https://pro-api.coingecko.com/api/v3/onchain',source:'default' as const},minIntervalMs:{value:1200,source:'default' as const},maxInfoCallsPerRun:{value:40,source:'default' as const}};
@@ -25,6 +25,7 @@ const fromView=(view:Integrations):Form=>{
     maxAgeMin:number(view.telegram.maxAgeMin.value),
     maxPerRun:number(view.telegram.maxPerRun.value),
     sendDelayMs:number(view.telegram.sendDelayMs.value),
+    allowUnknownSafety:view.telegram.allowUnknownSafety?.value??true,
     tregEnabled:view.treg.enabled.value,
     tregToken:'',
     tregOrg:text(view.treg.org.value),
@@ -62,6 +63,7 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
     if(form.maxAgeMin!==number(baseline.telegram.maxAgeMin.value))payload['integrations.telegram.max_age_min']=digits(form.maxAgeMin);
     if(form.maxPerRun!==number(baseline.telegram.maxPerRun.value))payload['integrations.telegram.max_per_run']=digits(form.maxPerRun);
     if(form.sendDelayMs!==number(baseline.telegram.sendDelayMs.value))payload['integrations.telegram.send_delay_ms']=digits(form.sendDelayMs);
+    if(form.allowUnknownSafety!==(baseline.telegram.allowUnknownSafety?.value??true))payload['integrations.telegram.allow_unknown_safety']=form.allowUnknownSafety;
     if(form.tregEnabled!==baseline.treg.enabled.value)payload['integrations.treg.enabled']=form.tregEnabled;
     if(form.tregToken.trim())payload['integrations.treg.token']=form.tregToken.trim();
     if(form.tregOrg.trim()!==text(baseline.treg.org.value))payload['integrations.treg.org']=form.tregOrg.trim();
@@ -113,6 +115,7 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
       <div className="admin-field"><label htmlFor="integration-max-age">{t('maxAge')}</label><input id="integration-max-age" inputMode="numeric" value={form.maxAgeMin} onChange={event=>set('maxAgeMin',event.target.value.trim())}/></div>
       <div className="admin-field"><label htmlFor="integration-max-run">{t('maxPerRun')}</label><input id="integration-max-run" inputMode="numeric" value={form.maxPerRun} onChange={event=>set('maxPerRun',event.target.value.trim())}/></div>
       <div className="admin-field"><label htmlFor="integration-delay">{t('sendDelay')}</label><input id="integration-delay" inputMode="numeric" value={form.sendDelayMs} onChange={event=>set('sendDelayMs',event.target.value.trim())}/></div>
+      <label className="admin-check"><input type="checkbox" checked={form.allowUnknownSafety} onChange={event=>set('allowUnknownSafety',event.target.checked)}/><span><b>{t('allowUnknownSafety')}</b><small>{t('allowUnknownSafetyHelp')}</small></span></label>
       <div className="admin-actions"><button type="button" className="research-control" disabled={!chatValid||!tokenAvailable||test.isPending||save.isPending} onClick={()=>test.mutate()}>{t('test')}</button></div>
       {test.isSuccess&&<p role="status" className="admin-ok">{t('tested')}</p>}{test.isError&&<p role="alert" className="admin-bad">{error(test.error)}</p>}
     </fieldset>

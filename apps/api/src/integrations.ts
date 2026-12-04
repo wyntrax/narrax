@@ -79,6 +79,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, deps: Integratio
         maxAgeMin: effective.telegram.maxAgeMin,
         maxPerRun: effective.telegram.maxPerRun,
         sendDelayMs: effective.telegram.sendDelayMs,
+        allowUnknownSafety: effective.telegram.allowUnknownSafety,
       },
       treg: {
         enabled: effective.treg.enabled,
