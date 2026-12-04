@@ -76,7 +76,7 @@ describe('radar safety gate', () => {
       [{ lpLocked: false }, 'LP_CONTROL'],
       [{ lpBurnedPct: 79, lpLocked: null }, 'LP_CONTROL'],
       [{ bundlePct: 26, sniperPct: 0, insiderPct: 0 }, 'BUNDLE_SNIPER_INSIDER'],
-      [{ bundlePct: 0, sniperPct: 0, insiderPct: 11 }, 'BUNDLE_SNIPER_INSIDER'],
+      [{ bundlePct: 0, sniperPct: 0, insiderPct: 16 }, 'BUNDLE_SNIPER_INSIDER'],
       [{ bundlePct: 18, sniperPct: 18, insiderPct: 0 }, 'BUNDLE_SNIPER_INSIDER'],
       [{ sameSlotBuyers: 5, bundlePct: 16 }, 'LAUNCH_BUNDLE'],
       [{ drawdownFromPeakPct: 25 }, 'PRICE_DRAWDOWN'],

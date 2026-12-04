@@ -9,6 +9,8 @@ const num = (v: { toString(): string } | null | undefined) => (v == null ? null 
 const startOfUtcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 
 export const AI_ANALYSIS_LIMITS = {
+  /** Minimum Opportunity score for scheduled AI screening (BUY decisions still require AiConfig.minOpportunityScoreForBuy, default 60). */
+  minScore: 35,
   /** Skip mega-caps and stablecoins in scheduled Opportunity AI so Analytics focuses on actionable alpha. */
   maxMarketCapUsd: 100_000_000,
   /** Repeat cooldown for tokens whose latest decision was WATCH or IGNORE (6h), unless Opportunity score jumps >= 10 pts. */
@@ -161,7 +163,7 @@ export async function runAiAnalysis(db: PrismaClient, deps: { llm: LlmProvider |
             createdAt: { gte: new Date(now.getTime() - (opts.maxAgeMinutes ?? 360) * 60_000) },
             token: { blacklisted: false, marketQuoteFailures: { lt: 2 }, metrics: { some: { priceUsd: { gt: 0 } } } },
           }),
-      score: { gte: opts.minScore ?? 50 }, analyses: { none: {} },
+      score: { gte: opts.minScore ?? AI_ANALYSIS_LIMITS.minScore }, analyses: { none: {} },
     },
     orderBy: [{ score: 'desc' }, { createdAt: 'desc' }], take: limit * 4,
     select: { id: true, tokenId: true, score: true, token: { select: { mint: true, metrics: { orderBy: { at: 'desc' }, take: 1, select: { at: true, marketCapUsd: true } } } } },

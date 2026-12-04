@@ -130,7 +130,7 @@ describe('telegram Early Radar delivery', () => {
     expect(text).toContain('• Same-slot buyers: 2 · Deployer prior: 0 tokens (rugs —)');
     expect(text).toContain('• Social (Mint match): 12 accounts, 16 posts (48h)');
     expect(text).toContain('• Chatter manipulation risk: 14/100');
-    expect(text).toContain('• Blocked: Bundle + sniper + insider 47.0% (&gt; 28%)');
+    expect(text).toContain('• Blocked: Bundle + sniper + insider 47.0% (&gt; 35%)');
     expect(text).toContain('• Missing: Deployer history incomplete');
     expect(text).not.toContain('AUTHORITY_NOT_PROVEN');
     expect(text).toContain(`<code>${token.mint}</code>`);
@@ -391,6 +391,48 @@ describe('telegram Early Radar delivery', () => {
     });
     expect(telegramConfigFromEnv({ TELEGRAM_ENABLED: 'false', TELEGRAM_BOT_TOKEN: 't', TELEGRAM_CHAT_ID: '-100' })).toBeNull();
     expect(telegramConfigFromEnv({ TELEGRAM_ENABLED: 'FALSE', TELEGRAM_BOT_TOKEN: 't', TELEGRAM_CHAT_ID: '-100' })).toBeNull();
+  });
+
+  it('forwards HIGH_ATTENTION_PRICE_DIVERGENCE and NARRATIVE_ACCELERATING when includeAiBuy is enabled while still withholding BLOCK rugs', async () => {
+    const divAlert = alert({
+      id: 'alert-div',
+      kind: 'HIGH_ATTENTION_PRICE_DIVERGENCE',
+      refType: 'TOKEN',
+      title: 'GIFTMAS: attention is outpacing price',
+      body: 'Attention is growing much faster than price. Attention 117%, price -2%.',
+      earlyRadarOutcome: null,
+    });
+    const narAlert = alert({
+      id: 'alert-nar',
+      kind: 'NARRATIVE_ACCELERATING',
+      refType: 'NARRATIVE',
+      refId: 'nar-1',
+      title: 'Solana Defi is accelerating',
+      body: 'Score 60.8, velocity 149%, organic 85.',
+      earlyRadarOutcome: null,
+    });
+    const rugAlert = alert({
+      id: 'alert-rug',
+      kind: 'EARLY_RADAR_TRENCHER',
+      body: 'Ruggy launch. Safety evidence: BLOCK (BUNDLE_SNIPER_INSIDER).',
+    });
+    const fake = fakeDb([divAlert, narAlert, rugAlert]);
+    const transport = new FakeTransport();
+    const res = await deliverEarlyRadarTelegram(fake.db, {
+      chatId: '-100123',
+      now: NOW,
+      transport,
+      delayMs: 0,
+      dryRun: false,
+      requireSafetyPass: false,
+      includeAiBuy: true,
+    });
+    expect(res.sent).toBe(2);
+    expect(res.skippedUnsafe).toBe(1);
+    expect(transport.sent[0]).toContain('⚡');
+    expect(transport.sent[0]).toContain('ATTENTION DIVERGENCE · SOCIAL &gt; PRICE');
+    expect(transport.sent[1]).toContain('🔥 <b>Solana Defi is accelerating</b>');
+    expect(transport.sent[1]).toContain('NARRATIVE MOMENTUM · ACCELERATING');
   });
 });
 

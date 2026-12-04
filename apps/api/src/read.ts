@@ -160,11 +160,40 @@ export function registerReadRoutes(app: FastifyInstance, deps: Pick<AccountDeps,
     const safety=await radarSafetyViews(db,page.map(o=>o.token),now());
     const latestEvidence=await latestEvidenceViews(db,page.map(o=>o.token),now());
     const smartMoney=await opportunitySmartMoneyViews(db,page.map(o=>o.token.id),now());
+    // Scheduled AI analysis enforces a 6h per-token cooldown; when a newer Opportunity row is
+    // created for the same token during cooldown, surface that token's recent recorded decision
+    // instead of showing "No recorded analysis".
+    const missingTokenIds = page.filter((o) => !o.analyses[0]?.decisions[0]).map((o) => o.token.id);
+    const tokenDecision = new Map<string, { action: string; confidence: number }>();
+    if (missingTokenIds.length > 0) {
+      const recentAnalyses = await db.agentAnalysis.findMany({
+        where: {
+          opportunity: { tokenId: { in: missingTokenIds } },
+          createdAt: { gte: new Date(now().getTime() - 6 * 3_600_000) },
+          ...(shared ? {} : { decisions: { some: { userId: me } } }),
+        },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          opportunity: { select: { tokenId: true } },
+          decisions: {
+            where: shared ? { OR: [{ userId: null }, { userId: me }] } : { userId: me },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: { action: true, confidence: true },
+          },
+        },
+      });
+      for (const a of recentAnalyses) {
+        const tid = a.opportunity.tokenId;
+        const dec = a.decisions[0];
+        if (dec && !tokenDecision.has(tid)) tokenDecision.set(tid, { action: dec.action, confidence: dec.confidence });
+      }
+    }
     return {
       nextCursor: rest.length > q.data.limit && lastRow ? encodeCursor([lastRow.score, lastRow.id]) : null,
       items: page.map((o) => {
         const m = o.token.metrics[0];
-        const d = o.analyses[0]?.decisions[0];
+        const d = o.analyses[0]?.decisions[0] ?? tokenDecision.get(o.token.id) ?? null;
         return {
           id: o.id, createdAt: o.createdAt, score: o.score,
           scores: { narrative: o.narrativeScore, smartMoney: o.smartMoneyScore, liquidity: o.liquidityScore, momentum: o.momentumScore, og: o.ogScore, risk: o.riskScore },
@@ -183,12 +212,23 @@ export function registerReadRoutes(app: FastifyInstance, deps: Pick<AccountDeps,
   app.get('/v1/opportunities/:id/analysis', opts, async (req, reply) => {
     const { id } = req.params as { id: string };
     const me = req.userId!;
+    const recentSince = new Date(now().getTime() - 6 * 3_600_000);
     const own = await db.agentAnalysis.findFirst({ where: { opportunityId: id, decisions: { some: { userId: me } } }, orderBy: { createdAt: 'desc' }, include: { decisions: { where: { userId: me }, orderBy: { createdAt: 'desc' }, take: 1 } } });
     if (!own) { await requireFeature(db, 'research.analysis', now)(req, reply); if (reply.sent) return; }
-    const a = own ?? await db.agentAnalysis.findFirst({
+    let a = own ?? await db.agentAnalysis.findFirst({
       where: { opportunityId: id }, orderBy: { createdAt: 'desc' },
       include: { decisions: { where: { OR: [{ userId: null }, { userId: me }] }, orderBy: [{ userId: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }], take: 1 } },
     });
+    if (!a || !a.decisions[0]) {
+      const opp = await db.opportunity.findUnique({ where: { id }, select: { tokenId: true } });
+      if (opp) {
+        a = await db.agentAnalysis.findFirst({
+          where: { opportunity: { tokenId: opp.tokenId }, createdAt: { gte: recentSince } },
+          orderBy: { createdAt: 'desc' },
+          include: { decisions: { where: { OR: [{ userId: null }, { userId: me }] }, orderBy: [{ userId: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }], take: 1 } },
+        });
+      }
+    }
     const d = a?.decisions[0];
     if (!a || !d) return reply.code(404).send({ error: 'NOT_FOUND' });
     const p = d.payload as { decision: Record<string, unknown>; guardrails: string[]; judge: unknown };
