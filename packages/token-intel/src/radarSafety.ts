@@ -25,15 +25,15 @@ export type RadarSafetyRoute = 'NARRATIVE' | 'SOCIAL';
 export type RadarSafetyCheckSeverity = 'CRITICAL' | 'WARN';
 
 export const RADAR_SAFETY_POLICY = {
-  version: 'radar-safety-v3',
+  version: 'radar-safety-v4',
   /** Reported top-10 share. A source may or may not include the pool; see top10ExLpPct for the real check. */
   maxTop10Pct: 30,
   /** Top-10 excluding the pool, burn and known infrastructure. This is the one that matters for supply overhang. */
   maxTop10ExLpPct: 30,
   maxDevHoldingPct: { trencher: 8, holder: 5 } as const,
-  maxBundlePct: 20,
-  maxInsiderPct: 8,
-  maxBundleSniperInsiderPct: 28,
+  maxBundlePct: 25,
+  maxInsiderPct: 15,
+  maxBundleSniperInsiderPct: 35,
   /** Distinct wallets buying in the same launch slot. Five or more with elevated slot volume is a bundle signature. */
   maxSameSlotBuyers: 4,
   /** Low first-3-slot share threshold under which many same-slot buyers indicates public MEV snipers rather than a single creator bundle. */

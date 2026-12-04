@@ -4,7 +4,7 @@ import {TradeabilityQuoteSchema,TRADEABILITY_MAX_AGE_MS} from './tradeability';
 const text=z.string().max(20000),date=z.string().datetime({offset:true}),number=z.number().finite().nullable();
 /** Read boundary for frozen radar records. Never evaluates a new verdict. */
 export const FrozenRadarSafetySchema=z.object({
- policyVersion:z.enum(['radar-safety-v1','radar-safety-v2','radar-safety-v3']),mode:z.enum(['shadow','enforce']),status:z.enum(['PASS','BLOCK','UNKNOWN']),wouldBlock:z.boolean(),
+ policyVersion:z.enum(['radar-safety-v1','radar-safety-v2','radar-safety-v3','radar-safety-v4']),mode:z.enum(['shadow','enforce']),status:z.enum(['PASS','BLOCK','UNKNOWN']),wouldBlock:z.boolean(),
  blockers:z.array(text).max(100),unknowns:z.array(text).max(100),warnings:z.array(text).max(100),
  checks:z.array(z.object({code:text,severity:z.enum(['CRITICAL','WARN']),status:z.enum(['PASS','BLOCK','UNKNOWN','WARN']),value:z.union([text,z.number().finite(),z.boolean(),z.null()]),threshold:z.union([text,z.number().finite(),z.null()]),detail:text.optional()})).min(1).max(100),
  facts:z.object({

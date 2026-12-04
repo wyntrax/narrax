@@ -9,7 +9,12 @@ import { RADAR_SAFETY_POLICY, radarSafetySettingKey } from '@narra/token-intel';
  */
 
 export const EARLY_RADAR_ALERT_KINDS = ['EARLY_RADAR_TRENCHER', 'EARLY_RADAR_HOLDER'] as const;
-export const TELEGRAM_ALERT_KINDS = [...EARLY_RADAR_ALERT_KINDS, 'AI_BUY'] as const;
+export const TELEGRAM_ALERT_KINDS = [
+  ...EARLY_RADAR_ALERT_KINDS,
+  'AI_BUY',
+  'HIGH_ATTENTION_PRICE_DIVERGENCE',
+  'NARRATIVE_ACCELERATING',
+] as const;
 export const TELEGRAM_CURSOR_PREFIX = 'integrations.telegram.cursor.';
 const TELEGRAM_SETTING_KEYS = INTEGRATION_SETTING_KEYS.filter((k) => k.startsWith('integrations.telegram.'));
 export const TELEGRAM_LIMITS = {
@@ -275,22 +280,43 @@ export function formatTelegramAlert(
   safetySnapshot?: FrozenRadarSafety | null,
 ): string {
   const isAiBuy = alert.kind === 'AI_BUY';
+  const isDivergence = alert.kind === 'HIGH_ATTENTION_PRICE_DIVERGENCE';
+  const isNarrative = alert.kind === 'NARRATIVE_ACCELERATING';
+  const isNonRadar = isAiBuy || isDivergence || isNarrative;
   const o = alert.earlyRadarOutcome;
-  const profile = isAiBuy ? 'AI OPPORTUNITY DESK' : (o?.profile ?? (alert.kind === 'EARLY_RADAR_HOLDER' ? 'holder' : 'trencher')).toUpperCase();
-  const tier = isAiBuy ? 'BUY VIEW' : o?.tier ? o.tier.toUpperCase() : '';
+  const profile = isAiBuy
+    ? 'AI OPPORTUNITY DESK'
+    : isDivergence
+      ? 'ATTENTION DIVERGENCE'
+      : isNarrative
+        ? 'NARRATIVE MOMENTUM'
+        : (o?.profile ?? (alert.kind === 'EARLY_RADAR_HOLDER' ? 'holder' : 'trencher')).toUpperCase();
+  const tier = isAiBuy
+    ? 'BUY VIEW'
+    : isDivergence
+      ? 'SOCIAL > PRICE'
+      : isNarrative
+        ? 'ACCELERATING'
+        : o?.tier ? o.tier.toUpperCase() : '';
   const scoreText = o?.score != null && Number.isFinite(o.score) ? `${o.score}` : 'unavailable';
   const parsed = splitTelegramBody(alert.body);
   const status = safetySnapshot?.status ?? parsed.safety?.status ?? null;
   const shadow = safetySnapshot ? safetySnapshot.mode === 'shadow' : Boolean(parsed.safety?.shadow);
-  const icon = isAiBuy ? '🤖' : status === 'PASS' ? '🟢' : status === 'BLOCK' ? '🔴' : status === 'UNKNOWN' ? '🟡' : '⚪';
+  const icon = isAiBuy
+    ? '🤖'
+    : isDivergence
+      ? '⚡'
+      : isNarrative
+        ? '🔥'
+        : status === 'PASS' ? '🟢' : status === 'BLOCK' ? '🔴' : status === 'UNKNOWN' ? '🟡' : '⚪';
 
   const heading = token
     ? `${icon} <b>${escapeHtml(token.name)}${token.symbol ? ` (${escapeHtml(token.symbol)})` : ''}</b>`
     : `${icon} <b>${escapeHtml(alert.title)}</b>`;
-  const subhead = isAiBuy
+  const subhead = isNonRadar
     ? `${escapeHtml(profile)} · ${escapeHtml(tier)}`
     : `${escapeHtml(profile)}${tier ? ` · ${escapeHtml(tier)}` : ''} · Score ${scoreText}`;
-  const lines = isAiBuy
+  const lines = isNonRadar
     ? [heading, subhead]
     : [heading, subhead, safetyBadge(status, shadow)];
 
@@ -503,7 +529,7 @@ export async function deliverEarlyRadarTelegram(
   const where: Prisma.AlertWhereInput = {
     userId: null,
     kind: { in: allowedKinds },
-    refType: 'TOKEN',
+    refType: opts.includeAiBuy ? { in: ['TOKEN', 'NARRATIVE'] } : 'TOKEN',
     refId: { not: null },
     createdAt: { gte: floor, lte: now },
     ...(start ? { OR: [{ createdAt: { gt: start.at } }, { createdAt: start.at, id: { gt: start.id } }] } : {}),
@@ -533,7 +559,7 @@ export async function deliverEarlyRadarTelegram(
   const safetyByAlertId = new Map<string, FrozenRadarSafety>();
   const marketLinksByTokenId = new Map<string, { websiteUrl: string | null; twitterUrl: string | null }>();
   if (alerts.length && typeof db.systemSetting.findMany === 'function') {
-    const tokenIds = [...new Set(alerts.map((a) => a.refId).filter((id): id is string => Boolean(id)))];
+    const tokenIds = [...new Set(alerts.filter((a) => a.refType === 'TOKEN').map((a) => a.refId).filter((id): id is string => Boolean(id)))];
     const keys = [
       ...alerts.map((a) => radarSafetySettingKey(a.id)),
       ...tokenIds.map((id) => `research.market.${id}`),
@@ -568,9 +594,9 @@ export async function deliverEarlyRadarTelegram(
     }
     const safetySnapshot = safetyByAlertId.get(radarSafetySettingKey(alert.id)) ?? null;
     const effectiveStatus = safetySnapshot?.status ?? splitTelegramBody(alert.body).safety?.status ?? null;
-    const isAiBuy = alert.kind === 'AI_BUY';
+    const isEarlyRadar = alert.kind === 'EARLY_RADAR_TRENCHER' || alert.kind === 'EARLY_RADAR_HOLDER';
     // Confirmed BLOCK rugs are always withheld from Telegram regardless of settings.
-    if (effectiveStatus === 'BLOCK' || (!isAiBuy && requireSafetyPass && effectiveStatus !== 'PASS')) {
+    if (effectiveStatus === 'BLOCK' || (isEarlyRadar && requireSafetyPass && effectiveStatus !== 'PASS')) {
       out.skippedUnsafe++;
       cursor = { at: alert.createdAt, id: alert.id };
       if (!dryRun) await writeCursor(db, key, cursor);
@@ -578,7 +604,7 @@ export async function deliverEarlyRadarTelegram(
     }
     out.candidates++;
     let token: TelegramTokenRow | null = null;
-    if (alert.refId) {
+    if (alert.refType === 'TOKEN' && alert.refId) {
       const base = await db.token.findUnique({ where: { id: alert.refId }, select: { mint: true, symbol: true, name: true } });
       if (base) {
         const links = marketLinksByTokenId.get(alert.refId);
