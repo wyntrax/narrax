@@ -34,7 +34,7 @@ export function registerWalletResearchRoutes(app: FastifyInstance, deps: Pick<Ac
   app.get('/v1/smart-money/rankings', opts, async (req, reply) => {
     const query = z.object({ band: WalletEntryBand.default('SMALL_CAP'), limit: z.coerce.number().int().min(1).max(100).default(50),
       status: z.enum(['ALL','REVIEW_READY','OBSERVING']).default('ALL'),
-      minMedianPositionSol: z.coerce.number().finite().min(0).max(1000).default(0.01),
+      minMedianPositionSol: z.coerce.number().finite().min(0).max(1000).default(0.1),
       flowOnly: z.enum(['true','false']).default('false'),
       excludeAutomated: z.enum(['true','false']).default('false'),
       sort: z.enum(['default','pnl','profitFactor','size']).default('default'),

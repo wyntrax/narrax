@@ -13,7 +13,7 @@ describe('research qualification independent of historical score',()=>{
   expect(qualifyWallet('APPROVED',false,sample,history,now).eligible).toBe(false);
  });
  it('rejects high scores with small or one-token samples and unmatched units',()=>{
-  for(const changes of [{closedTrades:6},{closedTokens:1},{observedDays:1},{unmatchedSells:1},{excessSellUnits:1},{pnlSol:0},{medianRoi:-0.1},{score:NaN}])expect(qualifyWallet('APPROVED',true,{...sample,...changes},history,now).eligible).toBe(false);
+  for(const changes of [{closedTrades:6},{closedTokens:1},{observedDays:1},{unmatchedSells:4},{excessSellUnits:4},{pnlSol:0},{medianRoi:-0.1},{score:NaN}])expect(qualifyWallet('APPROVED',true,{...sample,...changes},history,now).eligible).toBe(false);
  });
  it('does not confuse a freshly computed profile with fresh activity or complete history',()=>{
   const oldChecked=new Date(+now-25*3600000).toISOString();
@@ -39,17 +39,18 @@ describe('research qualification independent of historical score',()=>{
   expect(evidence.closedTokens).toBe(1);
   expect(qualifyWallet('APPROVED',true,evidence,history,now).reasons).toContain('INCOMPLETE_COST_BASIS');
  });
- it('tolerates tiny (<=1.5%) pre-window unmatched sells on high-sample (>=100 trades) wallets while blocking large gaps',()=>{
-  const highSample={...sample,closedTrades:1000,closedTokens:200,unmatchedSells:10,excessSellUnits:10};
+ it('tolerates <=10% pre-window unmatched sells on qualified-sample wallets while blocking large gaps',()=>{
+  const highSample={...sample,closedTrades:1000,closedTokens:200,unmatchedSells:100,excessSellUnits:100};
   expect(qualifyWallet('APPROVED',true,highSample,history,now).eligible).toBe(true);
-  expect(qualifyWallet('APPROVED',true,{...highSample,unmatchedSells:20},history,now).reasons).toContain('INCOMPLETE_COST_BASIS');
-  expect(qualifyWallet('APPROVED',true,{...sample,closedTrades:99,unmatchedSells:1,excessSellUnits:0},history,now).reasons).toContain('INCOMPLETE_COST_BASIS');
+  expect(qualifyWallet('APPROVED',true,{...highSample,unmatchedSells:101},history,now).reasons).toContain('INCOMPLETE_COST_BASIS');
+  expect(qualifyWallet('APPROVED',true,{...sample,closedTrades:30,unmatchedSells:3,excessSellUnits:0},history,now).eligible).toBe(true);
+  expect(qualifyWallet('APPROVED',true,{...sample,closedTrades:30,unmatchedSells:4,excessSellUnits:0},history,now).reasons).toContain('INCOMPLETE_COST_BASIS');
  });
- it('enforces calibrated minScore (60) and tolerates <=1% skipped history swaps on 100+ scanned swaps',()=>{
-  expect(qualifyWallet('APPROVED',true,{...sample,score:62},history,now).eligible).toBe(true);
-  expect(qualifyWallet('APPROVED',true,{...sample,score:59},history,now).reasons).toContain('SCORE_BELOW_MINIMUM');
-  expect(qualifyWallet('APPROVED',true,sample,{...history,scanned:1000,skipped:10},now).eligible).toBe(true);
-  expect(qualifyWallet('APPROVED',true,sample,{...history,scanned:1000,skipped:11},now).reasons).toContain('HISTORY_INCOMPLETE_OR_STALE');
-  expect(qualifyWallet('APPROVED',true,sample,{...history,scanned:99,skipped:1},now).reasons).toContain('HISTORY_INCOMPLETE_OR_STALE');
+ it('enforces calibrated minScore (55) and tolerates <=10% skipped history swaps on 10+ scanned swaps',()=>{
+  expect(qualifyWallet('APPROVED',true,{...sample,score:55},history,now).eligible).toBe(true);
+  expect(qualifyWallet('APPROVED',true,{...sample,score:54},history,now).reasons).toContain('SCORE_BELOW_MINIMUM');
+  expect(qualifyWallet('APPROVED',true,sample,{...history,scanned:1000,skipped:100},now).eligible).toBe(true);
+  expect(qualifyWallet('APPROVED',true,sample,{...history,scanned:1000,skipped:101},now).reasons).toContain('HISTORY_INCOMPLETE_OR_STALE');
+  expect(qualifyWallet('APPROVED',true,sample,{...history,scanned:9,skipped:1},now).reasons).toContain('HISTORY_INCOMPLETE_OR_STALE');
  });
 });

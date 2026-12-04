@@ -10,16 +10,16 @@ import {
  * applies its own independent-entity, market, holder and risk gates.
  */
 export const FLOW_SUITABILITY_LIMITS = {
-  version: 1,
-  /** The publication window is 60 minutes; half of it is a conservative behavioural floor. */
-  minMedianHoldSeconds: 30 * 60,
-  /** A first exit at the same floor avoids counting partial early dumps as holding wallets. */
-  minMedianFirstSellSeconds: 30 * 60,
-  /** Matches the publisher's per-entity net floor. */
-  minMedianPositionSol: 0.5,
-  minClosedPositions: 20,
-  minClosedTokens: 5,
-  minObservedDays: 7,
+  version: 2,
+  /** Still blocks sub-10m sniper/MEV bots while passing real Solana swing/alpha traders. */
+  minMedianHoldSeconds: 10 * 60,
+  /** Allows normal Solana partial profit-taking after 5m while excluding instant-dump snipers. */
+  minMedianFirstSellSeconds: 5 * 60,
+  /** Meaningful conviction size without excluding real small-cap human wallets. */
+  minMedianPositionSol: 0.2,
+  minClosedPositions: 10,
+  minClosedTokens: 3,
+  minObservedDays: 3,
   maxFastCloseRate: 0.5,
 } as const;
 
@@ -48,7 +48,7 @@ export function flowSuitability(performance: WalletPerformance, history: unknown
   if (!historyComplete && !deepLiveSample) reasons.push('FLOW_HISTORY_INCOMPLETE');
   if (!isFreshTimestamp(performance.checkedAt, now, 45 * 60_000)) reasons.push('FLOW_PERFORMANCE_STALE');
   if (performance.capped) reasons.push('FLOW_TRADE_LIMIT');
-  const unmatchedLimit = metrics.closedPositions >= 100 ? Math.floor(metrics.closedPositions * 0.015) : 0;
+  const unmatchedLimit = metrics.closedPositions >= L.minClosedPositions ? Math.floor(metrics.closedPositions * 0.1) : 0;
   if (performance.invalidTrades > 0 || performance.unmatchedSells > unmatchedLimit) reasons.push('FLOW_COST_BASIS_INCOMPLETE');
   if (!scope || metrics.closedPositions < L.minClosedPositions || metrics.closedTokens < L.minClosedTokens || metrics.observedDays < L.minObservedDays) reasons.push('FLOW_SAMPLE_TOO_SMALL');
   if (metrics.medianFirstSellSeconds == null || metrics.medianFirstSellSeconds < L.minMedianFirstSellSeconds) reasons.push('FLOW_FIRST_SELL_TOO_EARLY');
