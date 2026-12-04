@@ -27,6 +27,8 @@ export const TELEGRAM_LIMITS = {
 
 export interface TelegramDeliveryConfig {
   chatId: string;
+  /** Optional separate group chat ID for operational NARRAX FEED HEALTH status notices. */
+  healthChatId?: string;
   token: string;
   botApiBase?: string;
   maxAgeMs?: number;
@@ -124,9 +126,11 @@ export function telegramConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Tel
   const token = env.TELEGRAM_BOT_TOKEN?.trim();
   const chatId = env.TELEGRAM_CHAT_ID?.trim();
   if (!token || !chatId) return null;
+  const healthChatId = env.TELEGRAM_HEALTH_CHAT_ID?.trim();
   return {
     token,
     chatId,
+    ...(healthChatId ? { healthChatId } : {}),
     botApiBase: env.TELEGRAM_API_BASE?.trim() || 'https://api.telegram.org',
     maxAgeMs: numberOr(env.TELEGRAM_MAX_AGE_MIN, 15) * 60_000,
     limit: Math.max(1, Math.min(Math.floor(numberOr(env.TELEGRAM_MAX_PER_RUN, TELEGRAM_LIMITS.maxPerRun)), 20)),
@@ -151,6 +155,7 @@ export async function telegramConfigFromSettings(
     TELEGRAM_ENABLED: 'true',
     TELEGRAM_BOT_TOKEN: settings.botToken.value,
     TELEGRAM_CHAT_ID: settings.chatId.value,
+    TELEGRAM_HEALTH_CHAT_ID: settings.healthChatId.value,
     TELEGRAM_MAX_AGE_MIN: String(settings.maxAgeMin.value),
     TELEGRAM_MAX_PER_RUN: String(settings.maxPerRun.value),
     TELEGRAM_SEND_DELAY_MS: String(settings.sendDelayMs.value),

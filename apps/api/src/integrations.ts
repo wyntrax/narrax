@@ -75,6 +75,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, deps: Integratio
       telegram: {
         enabled: effective.telegram.enabled,
         chatId: { value: effective.telegram.chatId.value || null, source: effective.telegram.chatId.source },
+        healthChatId: { value: effective.telegram.healthChatId.value || null, source: effective.telegram.healthChatId.source },
         botToken: { configured: !!effective.telegram.botToken.value, source: effective.telegram.botToken.source },
         maxAgeMin: effective.telegram.maxAgeMin,
         maxPerRun: effective.telegram.maxPerRun,

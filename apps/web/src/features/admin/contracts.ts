@@ -34,7 +34,7 @@ const SourcedFlag=z.object({value:z.boolean(),source:SettingSource});
 const SourcedCount=z.object({value:z.number().int(),source:SettingSource});
 const SecretStatus=z.object({configured:z.boolean(),source:SettingSource});
 export const IntegrationsSchema=z.object({
-  telegram:z.object({enabled:SourcedFlag,chatId:SourcedText,botToken:SecretStatus,maxAgeMin:SourcedCount,maxPerRun:SourcedCount,sendDelayMs:SourcedCount,allowUnknownSafety:SourcedFlag.optional()}),
+  telegram:z.object({enabled:SourcedFlag,chatId:SourcedText,healthChatId:SourcedText.optional(),botToken:SecretStatus,maxAgeMin:SourcedCount,maxPerRun:SourcedCount,sendDelayMs:SourcedCount,allowUnknownSafety:SourcedFlag.optional()}),
   treg:z.object({enabled:SourcedFlag,token:SecretStatus,org:SourcedText}),
   wyntrax:z.object({enabled:SourcedFlag,apiUrl:SourcedText,apiKey:SecretStatus,creatorId:SourcedText}).optional(),
   coingecko:z.object({enabled:SourcedFlag,apiKey:SecretStatus,baseUrl:SourcedText,minIntervalMs:SourcedCount,maxInfoCallsPerRun:SourcedCount}).optional(),
