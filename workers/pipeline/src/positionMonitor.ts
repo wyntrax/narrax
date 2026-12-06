@@ -203,15 +203,32 @@ export async function monitorPositions(db: PrismaClient, deps: { llm: LlmProvide
       if (newSignals.length) {
         const top = newSignals.reduce((a, s) => (LEVEL_RANK[s.level] > LEVEL_RANK[a] ? s.level : a), 'WARN' as SignalLevel);
         const symbol = sanitizeUntrusted(pos.token.symbol, 32) || 'token';
-        ops.push(db.alert.create({
-          data: {
-            userId: pos.userId, kind: 'POSITION_SIGNAL', priority: LEVEL_PRIORITY[top], refType: 'position', refId: pos.id,
-            title: `${symbol}: ${ev.action === 'HOLD' ? 'warning' : `${ev.action} advised`}`,
-            body: `${newSignals.map((s) => s.detail).join(' ')} This is a recommendation from fixed rules, not a sale.`.slice(0, 1000),
-            notifications: { create: { userId: pos.userId } },
-          },
-        }));
-        out.alerts++;
+        const title = `${symbol}: ${ev.action === 'HOLD' ? 'warning' : `${ev.action} advised`}`;
+        const priority = LEVEL_PRIORITY[top];
+        // Deduplicate flickering WARN/IMPORTANT position alerts (e.g. stale price toggling blind mode) with a 6h cooldown per position+title.
+        // CRITICAL alerts (stop-loss / rug triggers) always deliver immediately.
+        const recentSame = priority !== 'CRITICAL' && typeof db.alert?.count === 'function'
+          ? await db.alert.count({
+              where: {
+                userId: pos.userId,
+                kind: 'POSITION_SIGNAL',
+                refId: pos.id,
+                title,
+                createdAt: { gte: new Date(now.getTime() - 6 * 3_600_000) },
+              },
+            })
+          : 0;
+        if (recentSame === 0) {
+          ops.push(db.alert.create({
+            data: {
+              userId: pos.userId, kind: 'POSITION_SIGNAL', priority, refType: 'position', refId: pos.id,
+              title,
+              body: `${newSignals.map((s) => s.detail).join(' ')} This is a recommendation from fixed rules, not a sale.`.slice(0, 1000),
+              notifications: { create: { userId: pos.userId } },
+            },
+          }));
+          out.alerts++;
+        }
       }
       if (ops.length) await db.$transaction(ops);
     } catch (e) {

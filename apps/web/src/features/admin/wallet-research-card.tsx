@@ -38,6 +38,7 @@ function ReviewPanel({api,queryKey}:{api:AdminApi;queryKey:readonly unknown[]}){
  {d&&<><p>{t('discovery')} · {f.date(d.checkedAt)}</p><Facts items={(['completeScans','noPrice','stalePrice','insufficientObservations','tokensJudged','winners','candidates','emerging'] as const).map(k=>({label:t(k),value:f.number(d[k],0)}))}/></>}
  {s&&s.length>0&&<><h3>{t('tokenScans')}</h3><Facts items={[{label:t('scanNewWallets'),value:f.number(s.reduce((sum,x)=>sum+x.newWallets,0),0)},{label:t('scanStoredSwaps'),value:f.number(s.reduce((sum,x)=>sum+x.createdTrades,0),0)}]}/><p>{s[0]!.status}{s[0]!.error?` · ${s[0]!.error}`:''} · {f.date(s[0]!.checkedAt)}</p></>}
  <h3>{t('wallets')}</h3>
+ <BulkWalletImport api={api} queryKey={queryKey}/>
  <form className="research-search" onSubmit={e=>{e.preventDefault();setQuery(queryInput.trim());}}>
   <label htmlFor="admin-wallet-search">{t('walletSearch')}</label>
   <div><input id="admin-wallet-search" type="search" maxLength={64} value={queryInput} onChange={e=>setQueryInput(e.target.value)}/><button type="submit" className="research-control">{t('search')}</button>{query&&<button type="button" className="research-control" onClick={()=>{setQueryInput('');setQuery('');}}>{t('clear')}</button>}</div>
@@ -85,6 +86,34 @@ function TrackedWalletsSection({api,queryKey,sort,readyOnly,flowOnly,review,quer
   })}/>}
   <Pager page={walletPage.page} previous={walletPage.previous} next={()=>walletPage.next(wallets.data?.nextCursor??null)} canNext={!wallets.isFetching&&!!wallets.data?.nextCursor}/>
  </>;
+}
+function BulkWalletImport({api,queryKey}:{api:AdminApi;queryKey:readonly unknown[]}){
+ const client=useQueryClient(),[raw,setRaw]=useState(''),[open,setOpen]=useState(false);
+ const parseLines=(input:string)=>input.split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map(line=>{
+  const sep=line.includes(',')?line.split(','):line.split(/\s+/);
+  const address=(sep[0]??'').trim();
+  const label=sep.slice(1).join(' ').trim();
+  return label?{address,label}:{address};
+ });
+ const parsed=parseLines(raw);
+ const validCount=parsed.filter(w=>isSolanaAddress(w.address)).length;
+ const mutation=useMutation({
+  mutationFn:()=>api.importWallets(parsed),
+  onSuccess:()=>{setRaw('');void client.invalidateQueries({queryKey});},
+ });
+ return <div className="admin-bulk-import">
+  <button type="button" className="research-control" aria-expanded={open} onClick={()=>{mutation.reset();setOpen(!open);}}>
+   {open?'Hide bulk import':'Bulk import wallets'}
+  </button>
+  {open&&<form className="admin-form" onSubmit={e=>{e.preventDefault();if(parsed.length>0&&!mutation.isPending)mutation.mutate();}}>
+   <label htmlFor="admin-wallet-bulk">Solana wallet addresses (one per line, optional label after comma or space)</label>
+   <textarea id="admin-wallet-bulk" rows={5} placeholder={'7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU, Swing Whale 1\n9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM, Smart Trader 2'} value={raw} onChange={e=>{mutation.reset();setRaw(e.target.value);}}/>
+   <small>{parsed.length} lines ({validCount} valid Solana addresses). Imported wallets are queued for Helius history scan and webhook sync.</small>
+   <button type="submit" className="research-control admin-primary" disabled={mutation.isPending||parsed.length===0}>Import wallets</button>
+   {mutation.isSuccess&&<p role="status">Imported: {mutation.data.added} added · {mutation.data.reactivated} reactivated · {mutation.data.alreadyTracked} already tracked{mutation.data.invalid.length?` · ${mutation.data.invalid.length} invalid`:''}{mutation.data.syncRequested?' · Helius sync queued':''}</p>}
+   {mutation.isError&&<p role="alert">Could not import wallets. Check address format and try again.</p>}
+  </form>}
+ </div>;
 }
 function ReviewForm({api,address,queryKey,candidate=false}:{api:AdminApi;address:string;queryKey:readonly unknown[];candidate?:boolean}){
  const t=useTranslations('workspace.smartResearch'),client=useQueryClient(),[status,setStatus]=useState<'APPROVED'|'REJECTED'|'PROVISIONAL'>('PROVISIONAL'),[reason,setReason]=useState('');

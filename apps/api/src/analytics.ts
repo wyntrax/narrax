@@ -64,10 +64,54 @@ export function registerAnalyticsRoutes(app: FastifyInstance, deps: Pick<Account
     if (!q.success) return reply.code(400).send(bad);
     const { from, to, truncated, raw, events } = await loadOutcomes(q.data.days, q.data.action);
     const scope = { userId: null, action: q.data.action, createdAt: { gte: from, lte: to } };
-    const [total, awaitingMeasurement] = await Promise.all([
+    const [total, awaitingMeasurement, radarRows] = await Promise.all([
       db.agentDecision.count({ where: scope }),
       db.agentDecision.count({ where: { ...scope, outcome: null } }),
+      typeof db.earlyRadarOutcome?.findMany === 'function'
+        ? db.earlyRadarOutcome.findMany({
+            where: { alertedAt: { gte: from, lte: to } },
+            orderBy: [{ alertedAt: 'desc' }, { id: 'desc' }],
+            take: 500,
+            select: {
+              profile: true,
+              entryPriceUsd: true,
+              measurements: { select: { horizonHours: true, status: true, returnPct: true } },
+            },
+          })
+        : Promise.resolve([]),
     ]);
+    const earlyRadarHorizons = [1, 24, 168].map((horizonHours) => {
+      const rets: number[] = [];
+      let pending = 0;
+      let unknownCount = 0;
+      for (const row of radarRows) {
+        const m = row.measurements.find((x) => x.horizonHours === horizonHours);
+        if (!m || m.status === 'PENDING') pending++;
+        else if (m.status === 'MEASURED' && m.returnPct != null && Number.isFinite(m.returnPct)) rets.push(m.returnPct);
+        else unknownCount++;
+      }
+      rets.sort((a, b) => a - b);
+      const meanReturnPct = rets.length ? rets.reduce((s, v) => s + v, 0) / rets.length : null;
+      const positiveRate = rets.length ? rets.filter((v) => v > 0).length / rets.length : null;
+      return {
+        horizonHours,
+        measured: rets.length,
+        pending,
+        unknown: unknownCount,
+        positiveRate,
+        medianReturnPct: quantile(rets, 0.5),
+        meanReturnPct,
+      };
+    });
+    const earlyRadar = {
+      total: radarRows.length,
+      knownEntry: radarRows.filter((r) => r.entryPriceUsd != null).length,
+      byProfile: {
+        trencher: radarRows.filter((r) => r.profile === 'trencher').length,
+        holder: radarRows.filter((r) => r.profile === 'holder').length,
+      },
+      horizons: earlyRadarHorizons,
+    };
     const costPct = q.data.action === 'BUY' ? q.data.costPct : 0;
     const final = events.filter((e) => e.r.isFinal), known = final.filter((e) => e.r.returnPct24h != null && e.r.label !== 'UNKNOWN');
     const unknown = final.length - known.length;
@@ -82,6 +126,7 @@ export function registerAnalyticsRoutes(app: FastifyInstance, deps: Pick<Account
       decisions: { total, awaitingMeasurement, read: raw, independent: events.length, pending: events.length - final.length, final: final.length, known: known.length, unknown, unknownRate: final.length ? unknown / final.length : null, truncated },
       labels, returns: described, medianLeadTimeSeconds: quantile(leads, 0.5),
       byConfidence: calibrateByBucket(withConf, [0.6, 0.7, 0.8, 0.9, 1]),
+      earlyRadar,
       evidence: { sufficient: described.sufficient, note: described.note },
       caveats: ANALYTICS_CAVEATS,
     };

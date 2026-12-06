@@ -121,7 +121,7 @@ export function OverviewPage(){
      </Section>
 
      <Section title={t('topOpportunity')} action={<Link href="/app/opportunities">{t('opportunities')} ↗</Link>}>
-      {data.locked.opportunities?<Locked/>:data.strip.hottestOpportunity?<details className="research-history overview-opportunity-details">
+      {data.locked.opportunities?<Locked/>:data.strip.hottestOpportunity?<details open className="research-history overview-opportunity-details">
        <summary>{t('trench.historicalModels')}</summary>
        <p className="research-notice overview-history-note">{t('trench.historyNote')}</p>
        <div className="opportunity-highlight overview-opportunity-card">

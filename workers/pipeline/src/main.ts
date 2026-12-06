@@ -190,8 +190,20 @@ async function main(): Promise<void> {
     }, { connection, concurrency: 1 }),
     // Position monitor: recommends exits and raises alerts. It never closes a position or places an order. The AI review is optional.
     new Worker(QUEUE_NAMES.positionMonitor, async () => JSON.stringify(await monitorPositions(db, { llm })), { connection, concurrency: 1 }),
-    new Worker(QUEUE_NAMES.aiAnalysis, async () => JSON.stringify(await runAiAnalysis(db, { llm })), { connection, concurrency: 1 }),
-    new Worker(QUEUE_NAMES.aiScreening, async (j) => JSON.stringify(await processScreeningJob(db, { llm }, AiScreeningJobSchema.parse(j.data))), { connection, concurrency: 2 }),
+    new Worker(QUEUE_NAMES.aiAnalysis, async () => {
+      const refreshEvidence = async (mint: string) => {
+        const deps = await marketDepsFor();
+        return deps ? refreshTradeEvidence(db, deps, mint, new Date()).catch(() => null) : null;
+      };
+      return JSON.stringify(await runAiAnalysis(db, { llm, refreshEvidence }));
+    }, { connection, concurrency: 1 }),
+    new Worker(QUEUE_NAMES.aiScreening, async (j) => {
+      const refreshEvidence = async (mint: string) => {
+        const deps = await marketDepsFor();
+        return deps ? refreshTradeEvidence(db, deps, mint, new Date()).catch(() => null) : null;
+      };
+      return JSON.stringify(await processScreeningJob(db, { llm, refreshEvidence }, AiScreeningJobSchema.parse(j.data)));
+    }, { connection, concurrency: 2 }),
     new Worker(QUEUE_NAMES.tokenResolution, async () => {
       const deps = await marketDepsFor();
       return JSON.stringify({

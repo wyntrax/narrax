@@ -142,7 +142,13 @@ export interface AnalysisSummary {
   tokensUsed: number;
 }
 
-export async function runAiAnalysis(db: PrismaClient, deps: { llm: LlmProvider | null }, now: Date = new Date(), opts: AnalysisOptions = {}): Promise<AnalysisSummary> {
+export interface AiAnalysisDeps {
+  llm: LlmProvider | null;
+  /** Optional fast-lane evidence refresher (RugCheck + Jupiter buy quote) run before AI screening when cached evidence is missing. */
+  refreshEvidence?: (mint: string) => Promise<unknown>;
+}
+
+export async function runAiAnalysis(db: PrismaClient, deps: AiAnalysisDeps, now: Date = new Date(), opts: AnalysisOptions = {}): Promise<AnalysisSummary> {
   const out: AnalysisSummary = { analyzed: 0, deep: 0, buys: 0, guarded: 0, providerFailures: 0, tokensUsed: 0 };
   if (!(await aiEnabled(db))) return { ...out, skipped: 'disabled' };
   if (!deps.llm) return { ...out, skipped: 'no_provider' };
@@ -217,8 +223,14 @@ export async function runAiAnalysis(db: PrismaClient, deps: { llm: LlmProvider |
     }
     if (used >= cfg.tokenBudget) { out.skipped = 'budget'; break; }
 
-    const collected = await collectFacts(db, row.id);
+    let collected = await collectFacts(db, row.id);
     if (!collected) continue;
+    // Evidence-first chaining: if RugCheck or Jupiter buy-quote evidence is missing, refresh it once before AI screening.
+    if (deps.refreshEvidence && row.token.mint && (collected.facts.tradeability == null || collected.facts.top10ExLpPct == null)) {
+      await deps.refreshEvidence(row.token.mint).catch(() => null);
+      const refreshed = await collectFacts(db, row.id);
+      if (refreshed) collected = refreshed;
+    }
     const r = await analyzeOpportunity({ llm: deps.llm, config: cfg }, { facts: collected.facts, untrusted: collected.untrusted, sessionId: row.id });
     const inTok = r.usage.reduce((s, u) => s + u.inputTokens, 0), outTok = r.usage.reduce((s, u) => s + u.outputTokens, 0);
     used += inTok + outTok; out.tokensUsed += inTok + outTok;
@@ -247,7 +259,7 @@ export async function runAiAnalysis(db: PrismaClient, deps: { llm: LlmProvider |
 }
 
 /** Handles a wallet-event screening job: analyze the freshest ranked opportunity for that token, if there is one. */
-export async function processScreeningJob(db: PrismaClient, deps: { llm: LlmProvider | null }, job: { mint: string }, now: Date = new Date()): Promise<AnalysisSummary | 'no_opportunity'> {
+export async function processScreeningJob(db: PrismaClient, deps: AiAnalysisDeps, job: { mint: string }, now: Date = new Date()): Promise<AnalysisSummary | 'no_opportunity'> {
   const opp = await db.opportunity.findFirst({
     where: { token: { mint: job.mint }, createdAt: { gte: new Date(now.getTime() - 60 * 60_000) }, analyses: { none: {} } },
     orderBy: { createdAt: 'desc' }, select: { id: true },
