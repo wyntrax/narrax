@@ -24,6 +24,7 @@ export function createAdminApi(getToken: () => Promise<string | null>, base = pr
     researchHealth:()=>request('/v1/admin/wallet-research/health',ResearchHealthSchema),
     walletCandidates:(cursor?:string)=>request(`/v1/admin/wallet-candidates?limit=25${cursor?`&cursor=${encodeURIComponent(cursor)}`:''}`,CandidatesSchema),
     reviewResearch:(address:string,status:'APPROVED'|'REJECTED'|'PROVISIONAL',reason:string)=>request(`/v1/admin/wallets/${encodeURIComponent(address)}/research-review`,OkSchema,'POST',{status,reason}),
+    importWallets:(wallets:Array<{address:string;label?:string}>)=>request('/v1/admin/wallets/import',z.object({added:z.number(),reactivated:z.number(),alreadyTracked:z.number(),invalid:z.array(z.object({index:z.number(),reason:z.string()})),syncRequested:z.boolean()}),'POST',{wallets}),
     reviewCandidate:(address:string,action:'approve'|'reject',reason:string)=>request(`/v1/admin/wallet-candidates/${encodeURIComponent(address)}/${action}`,z.object({approved:z.string().optional(),rejected:z.string().optional()}),'POST',{reason}),
     settings: () => request('/v1/admin/entitlements/settings', SettingsSchema),
     stats: () => request('/v1/admin/early-access/stats', StatsSchema),

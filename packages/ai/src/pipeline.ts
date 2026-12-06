@@ -120,7 +120,7 @@ export async function analyzeOpportunity(deps: { llm: LlmProvider; config: AiCon
   const fast = fastCall.value;
   if (!fast) return result(plainDecision(cfg, 'WATCH', ['FAST_SCREEN_FAILED'], 'The screening step did not return a usable answer, so this stays on watch.', 0));
   if (fast.classification === 'IGNORE') return result(plainDecision(cfg, 'IGNORE', fast.reasonCodes, fast.summary, 1 - fast.score / 100), { fast });
-  if (fast.classification === 'WATCH') return result(plainDecision(cfg, 'WATCH', fast.reasonCodes, fast.summary, fast.score / 100), { fast });
+  if (fast.classification === 'WATCH' && fast.score < 50) return result(plainDecision(cfg, 'WATCH', fast.reasonCodes, fast.summary, fast.score / 100), { fast });
 
   const role = (stage: 'bull' | 'bear' | 'risk') => runAgent<ArgumentOutput | RiskOutput>(llm, cfg, usage, {
     stage, model: cfg.reasoningModel, reasoning: true, sessionId: input.sessionId,

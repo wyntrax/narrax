@@ -41,7 +41,7 @@ for(const {width,theme} of [{width:1440,theme:'dark'},{width:390,theme:'light'}]
  await researchApi(page,path=>path in data?{body:data[path]}:undefined);
   await enterWorkspace(page,screen.path);
   if('tab' in screen)await page.getByRole('tab',{name:screen.tab,exact:true}).click();
- if(screen.reveal){const control=page.getByRole('button',{name:screen.reveal,exact:true});if(await control.count())await control.click();else await page.locator('summary').filter({hasText:screen.reveal}).click();}
+ if(screen.reveal){const control=page.getByRole('button',{name:screen.reveal,exact:true});if(await control.count())await control.click();else{const closedSummary=page.locator('details:not([open]) > summary').filter({hasText:screen.reveal});if(await closedSummary.count())await closedSummary.click();}}
  const good=page.locator('.token-identity').filter({has:page.locator('.token-identity-symbol',{hasText:'ROBOT'})}).first();
  await good.scrollIntoViewIfNeeded();
  await expect(good.locator('img')).toHaveAttribute('src',artwork);

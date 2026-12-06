@@ -116,6 +116,32 @@ export function AnalyticsPage(){
      <DataTable caption={t('anDecisions')} headers={head} rows={[row(t('anAll'),d!.returns),...d!.byConfidence.map(b=>row(`${t('anConfidence')} ${b.label}`,b.described))]}/>
     </div>
    </Section>
+   {d!.earlyRadar&&<Section title="Early Radar scorecard">
+    <dl className="analytics-kpi-primary">
+     <div className="analytics-kpi-card"><dt>Early Radar calls</dt><dd>{f.number(d!.earlyRadar.total,0)}</dd></div>
+     <div className="analytics-kpi-card"><dt>With frozen entry price</dt><dd>{f.number(d!.earlyRadar.knownEntry,0)}</dd></div>
+     <div className="analytics-kpi-card"><dt>Trencher calls</dt><dd>{f.number(d!.earlyRadar.byProfile.trencher,0)}</dd></div>
+     <div className="analytics-kpi-card"><dt>Holder calls</dt><dd>{f.number(d!.earlyRadar.byProfile.holder,0)}</dd></div>
+    </dl>
+    <div className="analytics-table-wrap">
+     <DataTable
+      caption="Early Radar horizon outcomes"
+      headers={['Horizon','Measured','Pending','Unknown',t('anMean'),t('anMedian'),t('anCoverage.positiveRate')]}
+      rows={d!.earlyRadar.horizons.map(h=>({
+       key:String(h.horizonHours),
+       cells:[
+        <span key="h" className="analytics-group-label">{h.horizonHours===168?'7d':`${h.horizonHours}h`}</span>,
+        <span key="m" className="analytics-num">{f.number(h.measured,0)}</span>,
+        <span key="p" className="analytics-num">{f.number(h.pending,0)}</span>,
+        <span key="u" className="analytics-num">{f.number(h.unknown,0)}</span>,
+        <ReturnValue key="mean" value={h.meanReturnPct} fallback={t('unknown')} format={fmtPct}/>,
+        <ReturnValue key="med" value={h.medianReturnPct} fallback={t('unknown')} format={fmtPct}/>,
+        <span key="wr" className="analytics-num">{f.percent(h.positiveRate)}</span>,
+       ],
+      }))}
+     />
+    </div>
+   </Section>}
   </>}
 
   <Signals filters={filters} head={head} row={row}/>

@@ -134,7 +134,22 @@ export const SummarySchema=z.object({
  range:z.object({days:number}),costPct:number,
  decisions:z.object({total:number,awaitingMeasurement:number,read:number,independent:number,pending:number,final:number,known:number,unknown:number,unknownRate:nullable,truncated:z.boolean()}),
  labels:z.object({WIN:number,LOSS:number,FLAT:number}),returns:DescribedSchema,medianLeadTimeSeconds:nullable,
- byConfidence:z.array(Bucket),caveats:z.array(text)
+ byConfidence:z.array(Bucket),
+ earlyRadar:z.object({
+  total:number,
+  knownEntry:number,
+  byProfile:z.object({trencher:number,holder:number}),
+  horizons:z.array(z.object({
+   horizonHours:number,
+   measured:number,
+   pending:number,
+   unknown:number,
+   positiveRate:nullable,
+   medianReturnPct:nullable,
+   meanReturnPct:nullable,
+  })),
+ }).optional(),
+ caveats:z.array(text)
 });
 export const SignalsSchema=z.object({costPct:number,truncated:z.boolean(),byReasonCode:z.array(Bucket),caveats:z.array(text)});
 export const OutcomesSchema=pageOf(z.object({decisionId:text,action:text,confidence:number,decidedAt:date,token:TokenLabel,label:text,return1hPct:nullable,return24hPct:nullable,maxGainPct:nullable,maxDrawdownPct:nullable,leadTimeSeconds:nullable,isFinal:z.boolean(),unknownReason:text.nullable()}));

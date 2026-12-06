@@ -53,13 +53,24 @@ describe('pipeline flow', () => {
     expect(l.calls).toHaveLength(5);
     expect(l.calls.every(({ req }) => req.sessionId === 'opportunity-1')).toBe(true);
   });
-  it('stops after the cheap screen for IGNORE and WATCH and never calls the reasoning model', async () => {
+  it('stops after the cheap screen for IGNORE and low-score WATCH and never calls the reasoning model', async () => {
     for (const [c, action] of [['IGNORE', 'IGNORE'], ['WATCH', 'WATCH']] as const) {
       const l = llm(happy({ fast: FAST(c, 20) }));
       const r = await run(l);
       expect(l.stages()).toEqual(['fast']);
       expect(r).toMatchObject({ deep: false, decision: { action, suggestedPositionSizePct: 0 } });
     }
+  });
+  it('escalates high-conviction WATCH (fast score >= 50) to deep Bull/Bear/Risk analysis while guardrails still apply', async () => {
+    const l = llm(happy({ fast: FAST('WATCH', 55) }));
+    const r = await run(l, facts({ opportunityScore: 45 }));
+    expect(r.deep).toBe(true);
+    expect(r.bull).not.toBeNull();
+    expect(r.bear).not.toBeNull();
+    expect(r.risk).not.toBeNull();
+    // Guardrail still prevents BUY below minOpportunityScoreForBuy (60)
+    expect(r.decision.action).toBe('WATCH');
+    expect(r.guardrails).toContain('OPPORTUNITY_SCORE_TOO_LOW');
   });
   it('fails safe to WATCH when the screen cannot be parsed, after one retry that names the bad fields', async () => {
     const l = llm(() => 'not json at all');
