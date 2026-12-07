@@ -44,7 +44,7 @@ it('services event-loop callbacks during preparation and publishes all operation
     expect(readTransactions).toBe(1);expect(result.readPages).toBe(5);
     expect(result.publicationOperations).toBe(operations.length);
     expect(readOptions).toMatchObject({isolationLevel:'RepeatableRead',timeout:180_000,maxWait:10_000});
-    expect(publishOptions).toMatchObject({timeout:30_000,maxWait:10_000});
+    expect(publishOptions).toMatchObject({timeout:90_000,maxWait:20_000});
     for(let i=1;i<ticksAtPage.length;i++)expect(ticksAtPage[i]).toBeGreaterThan(ticksAtPage[i-1]!);
     expect(ticks).toBeGreaterThanOrEqual(result.readPages+wallets.length);
   } finally {clearImmediate(handle);clearImmediate(pending);}

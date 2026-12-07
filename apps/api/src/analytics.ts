@@ -87,7 +87,7 @@ export function registerAnalyticsRoutes(app: FastifyInstance, deps: Pick<Account
       for (const row of radarRows) {
         const m = row.measurements.find((x) => x.horizonHours === horizonHours);
         if (!m || m.status === 'PENDING') pending++;
-        else if (m.status === 'MEASURED' && m.returnPct != null && Number.isFinite(m.returnPct)) rets.push(m.returnPct);
+        else if (m.status === 'OBSERVED' && m.returnPct != null && Number.isFinite(m.returnPct)) rets.push(m.returnPct);
         else unknownCount++;
       }
       rets.sort((a, b) => a - b);
