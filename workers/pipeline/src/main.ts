@@ -174,11 +174,17 @@ async function main(): Promise<void> {
       const research = process.env.SMART_MONEY_RESEARCH_ENABLED === 'true';
       const [apiPool, heliusSettings] = await Promise.all([helius.apiPool(), helius.read()]);
       const historyEnabled = process.env.SMART_MONEY_HISTORY_ENABLED === 'true', providerConfigured = !!apiPool;
-      const intake = historyEnabled && providerConfigured ? await intakeEmergingWallets(db) : null;
-      const reactivation = historyEnabled && providerConfigured ? await reactivateProvenWallets(db) : null;
-      if (intake?.added || reactivation?.reactivated) await queues.requestWalletSync();
+      const intake = historyEnabled && providerConfigured
+        ? await intakeEmergingWallets(db).catch((e) => { console.error('wallet_intake_failed:', e instanceof Error ? e.message : e); return null; })
+        : null;
+      const reactivation = historyEnabled && providerConfigured
+        ? await reactivateProvenWallets(db).catch((e) => { console.error('wallet_reactivation_failed:', e instanceof Error ? e.message : e); return null; })
+        : null;
+      if (intake?.added || reactivation?.reactivated) await queues.requestWalletSync().catch(() => {});
       const historyOpts = heliusSettings.plan.value === 'developer' ? { maxPages: 6, walletsPerKey: 5 } : undefined;
-      const history = historyEnabled && apiPool ? await refreshResearchHistory(db, apiPool, undefined, undefined, historyOpts) : null;
+      const history = historyEnabled && apiPool
+        ? await refreshResearchHistory(db, apiPool, undefined, undefined, historyOpts).catch((e) => { console.error('wallet_history_failed:', e instanceof Error ? e.message : e); return null; })
+        : null;
       const intelligence = await recomputeWalletIntelligence(db);
       const pipeline = { checkedAt: new Date().toISOString(), historyEnabled, providerConfigured, intakeAdded: intake?.added ?? 0,
         intakeReactivated: reactivation?.reactivated ?? 0, intakeEvicted: reactivation?.evicted ?? 0,
@@ -186,8 +192,11 @@ async function main(): Promise<void> {
         intelligence: { readPages:intelligence.readPages,loadMs:intelligence.loadMs,computeMs:intelligence.computeMs,publishMs:intelligence.publishMs,publicationOperations:intelligence.publicationOperations,tradesUsed:intelligence.tradesUsed } };
       await db.systemSetting.upsert({ where: { key: 'wallet.evaluation.pipeline' }, create: { key: 'wallet.evaluation.pipeline', value: pipeline }, update: { value: pipeline } });
       console.log(JSON.stringify({msg:'wallet_intelligence_complete',...pipeline.intelligence}));
-      return JSON.stringify({ ...intelligence, history, reactivation, research: research ? await publishWalletResearch(db) : 'disabled' });
-    }, { connection, concurrency: 1 }),
+      const researchOut = research
+        ? await publishWalletResearch(db).catch((e) => { console.error('wallet_research_publish_failed:', e instanceof Error ? e.message : e); return 'error'; })
+        : 'disabled';
+      return JSON.stringify({ ...intelligence, history, reactivation, research: researchOut });
+    }, { connection, concurrency: 1, lockDuration: 180_000 }),
     // Position monitor: recommends exits and raises alerts. It never closes a position or places an order. The AI review is optional.
     new Worker(QUEUE_NAMES.positionMonitor, async () => JSON.stringify(await monitorPositions(db, { llm })), { connection, concurrency: 1 }),
     new Worker(QUEUE_NAMES.aiAnalysis, async () => {

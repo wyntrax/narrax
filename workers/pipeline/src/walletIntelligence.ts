@@ -308,7 +308,7 @@ async function loadMarkToMarket(db: PrismaClient, performanceRows: Map<string, P
     for (const signal of consensusToWrite) ops.push(tx.consensusSignal.create({ data: signal }));
     for (const op of ops) await op;
     return ops.length;
-  },{timeout:30_000,maxWait:10_000});
+  },{timeout:90_000,maxWait:20_000});
   await pruneExpiredConsensusSignals(db, now);
   await pruneExpiredWalletMetrics(db, now);
   return { walletsScored: scored, walletsUnscored: unscored.length, clusters: clusterCount, consensusSignals: signals, tradesUsed,
