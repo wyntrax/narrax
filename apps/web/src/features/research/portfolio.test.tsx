@@ -122,3 +122,21 @@ it('keeps an unknown balance unknown and says balance reads are not configured',
  expect(screen.getByText(messages.pf.balancesUnavailable)).toBeVisible();
  expect(screen.getByText(messages.pf.walletNote)).toBeVisible();
 });
+
+it('shows CoinGecko Analyst SPL token holdings and USD total when available',()=>{
+ fixture.balances={
+  at,
+  available:true,
+  portfolioAvailable:true,
+  items:[{
+   address:solana,kind:'TRADING',balanceSol:2.5,status:'OK',totalValueUsd:550.25,totalHoldings:2,
+   holdings:[{mint:'5h6N7SmvGA5th8J5fWsCzyKBLySdTtKbFbdAgPHtAa71',symbol:'PERPUP',name:'PerpUp',balance:400,priceUsd:0.85,valueUsd:340,h24PriceChangePct:12.5,totalReserveUsd:21400}],
+  }],
+ };
+ expect(MyBalancesSchema.parse(fixture.balances).items[0]?.holdings).toHaveLength(1);
+ view(<PortfolioPage/>);
+ expect(screen.getByText('2.5 SOL')).toBeVisible();
+ expect(screen.getByText('$550.25')).toBeVisible();
+ expect(screen.getByText('PERPUP')).toBeVisible();
+ expect(screen.getByText('+12.5%')).toBeVisible();
+});

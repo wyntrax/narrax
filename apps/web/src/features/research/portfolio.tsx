@@ -159,9 +159,20 @@ function Wallets(){
  const t=useTranslations('workspace'),f=useFormat();
  const wallets=useResearchQuery('me/wallets',MyWalletsSchema),balances=useResearchQuery('me/wallets/balances',MyBalancesSchema);
  const balance=new Map((balances.data?.items??[]).map(b=>[b.address,b]));
- const rows=(wallets.data?.items??[]).map(w=>{const b=balance.get(w.address);return {key:w.id,cells:[<code key="address" title={w.address}>{short(w.address)}</code>,w.kind,b?.status==='OK'?`${f.number(b.balanceSol,4)} SOL`:t('pf.balanceUnknown')]};});
+ const hasPortfolio=!!balances.data?.items.some(b=>b.totalValueUsd!=null||(b.holdings?.length??0)>0);
+ const rows=(wallets.data?.items??[]).map(w=>{const b=balance.get(w.address);return {key:w.id,cells:[<code key="address" title={w.address}>{short(w.address)}</code>,w.kind,b?.status==='OK'&&b.balanceSol!=null?`${f.number(b.balanceSol,4)} SOL`:t('pf.balanceUnknown'),...(hasPortfolio?[b?.totalValueUsd!=null?f.usd(b.totalValueUsd):t('unknown')]:[])]};});
+ const holdingsRows=(balances.data?.items??[]).flatMap(b=>(b.holdings??[]).map(h=>({
+  key:`${b.address}:${h.mint}`,
+  cells:[
+   <Link key="token" href={`/app/tokens/${encodeURIComponent(h.mint)}`}><TokenIdentity symbol={h.symbol??short(h.mint)} name={h.name??short(h.mint)}/></Link>,
+   f.number(h.balance,4),
+   h.valueUsd!=null?f.usd(h.valueUsd):t('unknown'),
+   h.h24PriceChangePct!=null?<span key="chg" className={pnlClass(h.h24PriceChangePct)}>{`${h.h24PriceChangePct>=0?'+':''}${h.h24PriceChangePct.toFixed(1)}%`}</span>:t('unknown'),
+  ],
+ })));
  return <Section title={t('pf.wallets')}>
-  {wallets.isError?<ResourceError error={wallets.error} retry={()=>void wallets.refetch()}/>:wallets.isPending?<Loading/>:!rows.length?<Empty body={t('pf.walletsEmpty')}/>:<DataTable caption={t('pf.wallets')} headers={[t('pf.address'),t('pf.kind'),t('pf.balance')]} rows={rows}/>}
+  {wallets.isError?<ResourceError error={wallets.error} retry={()=>void wallets.refetch()}/>:wallets.isPending?<Loading/>:!rows.length?<Empty body={t('pf.walletsEmpty')}/>:<DataTable caption={t('pf.wallets')} headers={[t('pf.address'),t('pf.kind'),t('pf.balance'),...(hasPortfolio?[t('pf.totalUsd')]:[])]} rows={rows}/>}
+  {holdingsRows.length>0&&<details open><summary>{t('pf.splHoldings',{count:holdingsRows.length})}</summary><DataTable caption={t('pf.splHoldings',{count:holdingsRows.length})} headers={[t('pf.holdingToken'),t('pf.holdingQty'),t('pf.holdingValue'),t('pf.holdingChange')]} rows={holdingsRows}/></details>}
   {!!rows.length&&balances.isError&&<ResourceError error={balances.error} retry={()=>void balances.refetch()}/>}
   {!!rows.length&&balances.data&&!balances.data.available&&<p className="research-note">{t('pf.balancesUnavailable')}</p>}
   <p className="research-note">{t('pf.walletNote')}</p>

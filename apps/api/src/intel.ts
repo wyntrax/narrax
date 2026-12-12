@@ -5,7 +5,15 @@ import type { PrismaClient } from '@narra/database';
 import { makeAuthenticate, type AccountDeps } from './account';
 import { IdCursor, Limit, likeEscape } from './paging';
 import { canReadFeature, requireFeature } from './entitlements/access';
-import { computeCopyTradeSimulation, computeWalletClosedSummary, computeWalletOpenPositions, type PerformanceTrade } from '@narra/worker-pipeline';
+import {
+  CG_BALANCES_PREFIX,
+  CG_PNL_PREFIX,
+  CG_TRANSFERS_PREFIX,
+  computeCopyTradeSimulation,
+  computeWalletClosedSummary,
+  computeWalletOpenPositions,
+  type PerformanceTrade,
+} from '@narra/worker-pipeline';
 
 const n = (v: { toString(): string } | null | undefined) => (v == null ? null : Number(v.toString()));
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
@@ -40,15 +48,34 @@ export function registerIntelRoutes(app: FastifyInstance, deps: Pick<AccountDeps
     });
     if (!w) return reply.code(404).send({ error: 'NOT_FOUND' });
 
-    const [metricRows, trades, scan, intelligence, history, historyAttempt, positionTrades] = await Promise.all([
+    const [metricRows, trades, scan, settingRows, positionTrades] = await Promise.all([
       db.walletMetric.findMany({ where: { walletId: w.id }, orderBy: { computedAt: 'desc' }, take: 40 }),
       db.walletTrade.findMany({ where: { walletId: w.id }, orderBy: [{ at: 'desc' }, { id: 'desc' }], take: WALLET_DETAIL.recentTrades, include: { token: { select: { mint: true, symbol: true, name:true } } } }),
       db.walletTrade.findMany({ where: { walletId: w.id, at: { gte: new Date(now().getTime() - WALLET_DETAIL.narrativeLookbackDays * DAY) } }, orderBy: { at: 'desc' }, take: WALLET_DETAIL.narrativeTradeScan, select: { tokenId: true, side: true, amountSol: true, at: true } }),
-      db.systemSetting.findUnique({ where: { key: `wallet.intelligence.${w.id}` } }),
-      db.systemSetting.findUnique({ where: { key: `wallet.history.${w.id}` } }),
-      db.systemSetting.findUnique({ where: { key: `wallet.historyAttempt.${w.id}` } }),
+      db.systemSetting.findMany({
+        where: {
+          key: {
+            in: [
+              `wallet.intelligence.${w.id}`,
+              `wallet.history.${w.id}`,
+              `wallet.historyAttempt.${w.id}`,
+              `${CG_BALANCES_PREFIX}${w.id}`,
+              `${CG_TRANSFERS_PREFIX}${w.id}`,
+              `${CG_PNL_PREFIX}${w.address}`,
+            ],
+          },
+        },
+        select: { key: true, value: true },
+      }),
       db.walletTrade.findMany({ where: { walletId: w.id, at: { gte: new Date(now().getTime() - 30 * DAY), lte: now() } }, orderBy: [{ at: 'asc' }, { id: 'asc' }], take: 10_001, select: { id: true, tokenId: true, side: true, amountSol: true, tokenAmount: true, marketCapUsd: true, evidence: true, at: true } }),
     ]);
+    const settingByKey = new Map(settingRows.map((row) => [row.key, row.value]));
+    const intelligence = settingByKey.get(`wallet.intelligence.${w.id}`) ?? null;
+    const history = settingByKey.get(`wallet.history.${w.id}`) ?? null;
+    const historyAttempt = settingByKey.get(`wallet.historyAttempt.${w.id}`) ?? null;
+    const onchainHoldings = settingByKey.get(`${CG_BALANCES_PREFIX}${w.id}`) ?? null;
+    const onchainTransfers = settingByKey.get(`${CG_TRANSFERS_PREFIX}${w.id}`) ?? null;
+    const coingeckoPnl = settingByKey.get(`${CG_PNL_PREFIX}${w.address}`) ?? null;
 
     // Newest reading per window.
     const performance: Record<string, unknown> = {};
@@ -123,9 +150,12 @@ export function registerIntelRoutes(app: FastifyInstance, deps: Pick<AccountDeps
     return {
       address: w.address, label: w.label, source: w.source, trackedSince: w.createdAt,
       researchReview: w.researchReview, qualification: (await walletQualifications(db,[w],now())).get(w.id),
-      intelligence: intelligence?.value ?? null,
-      history: history?.value ?? null,
-      historyAttempt: historyAttempt?.value ?? null,
+      intelligence,
+      history,
+      historyAttempt,
+      onchainHoldings,
+      onchainTransfers,
+      coingeckoPnl,
       profile: w.profile ? { score: w.profile.score, leaderScore: w.profile.leaderScore, style: w.profile.style, medianHoldSeconds: w.profile.medianHoldSeconds, strongestNarrative: w.profile.strongestNarrative, bestPattern: w.profile.bestPattern, weakPattern: w.profile.weakPattern, typicalEntryMarketCapUsd: { min: n(w.profile.typicalEntryMcMin), max: n(w.profile.typicalEntryMcMax) }, updatedAt: w.profile.updatedAt } : null,
       performance,
       closedSummary,

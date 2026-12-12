@@ -109,6 +109,12 @@ export const WalletDetailSchema=z.object({
   qualification:QualificationSchema.nullish(),researchReview:text.optional(),
   intelligence:WalletIntelligenceSchema.extend({observedBuys:number.optional(),observedSells:number.optional(),unmatchedSells:number.optional()}).nullish(),
   history:z.object({checkedAt:date,scanned:number,accepted:number,skipped:number,capped:z.boolean(),windowDays:number}).nullish(),
+  onchainHoldings:z.object({
+    checkedAt:date,lastUpdatedAt:date.nullable().optional(),totalValueUsd:nullable,totalHoldings:number,solBalance:nullable,
+    holdings:z.array(z.object({mint:text,symbol:text.nullable(),name:text.nullable(),balance:number,priceUsd:nullable,valueUsd:nullable,h24PriceChangePct:nullable,totalReserveUsd:nullable}))
+  }).nullish(),
+  onchainTransfers:z.object({checkedAt:date,inboundMints:z.array(text),linkedWallets:number}).nullish(),
+  coingeckoPnl:z.object({checkedAt:date,totalRealizedPnlUsd:nullable,totalUnrealizedPnlUsd:nullable,totalTokens:number,organicTokens:number,profitableOrganicTokens:number,organicRealizedPnlUsd:number,verdict:z.enum(['PASS','NEUTRAL','WEAK'])}).nullish(),
  address:text,label:text.nullable(),source:text,trackedSince:date,
  profile:z.object({score:number,leaderScore:number,style:text,medianHoldSeconds:nullable,bestPattern:text.nullable(),weakPattern:text.nullable(),updatedAt:date}).nullable(),
  performance:z.record(z.object({winRate:nullable,pnlSol:nullable,closedTrades:number,avgRoi:nullable,computedAt:date})),
@@ -178,7 +184,17 @@ export type Performance=z.infer<typeof PerformanceSchema>;
 export const EquitySchema=z.object({simulated:z.boolean(),range:z.object({from:date,to:date,days:number}),points:z.array(z.object({at:date,valueSol:number})),peakSol:nullable,latestSol:nullable,drawdownPct:nullable,downsampled:z.boolean()});
 export type Equity=z.infer<typeof EquitySchema>;
 export const MyWalletsSchema=z.object({items:z.array(z.object({id:text,address:text,kind:text,createdAt:date}))});
-export const MyBalancesSchema=z.object({at:date,items:z.array(z.object({address:text,kind:text,balanceSol:nullable,status:z.enum(['OK','UNKNOWN'])})),available:z.boolean()});
+export const PortfolioHoldingSchema=z.object({mint:text,symbol:text.nullable(),name:text.nullable(),balance:number,priceUsd:nullable,valueUsd:nullable,h24PriceChangePct:nullable,totalReserveUsd:nullable});
+export const MyBalancesSchema=z.object({
+  at:date,
+  available:z.boolean(),
+  portfolioAvailable:z.boolean().optional(),
+  items:z.array(z.object({
+    address:text,kind:text,balanceSol:nullable,status:z.enum(['OK','UNKNOWN']),
+    totalValueUsd:nullable.optional(),totalHoldings:z.number().int().nonnegative().optional(),
+    holdingsUpdatedAt:date.nullable().optional(),holdings:z.array(PortfolioHoldingSchema).optional(),
+  })),
+});
 export const PaperAccountSchema=z.object({mode:text.nullable(),balanceSol:number,feeSol:number,quotesAvailable:z.boolean(),entryPermission:z.boolean(),paused:z.boolean()});
 /** Own-account setup replies. Mirrors PUT /v1/mode and PUT /v1/ai-access; both are re-checked server-side on every order. */
 export const ModeSchema=z.object({mode:text});

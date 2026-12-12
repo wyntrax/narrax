@@ -11,10 +11,32 @@ const n = (v: { toString(): string } | null | undefined) => (v == null ? null : 
 export const EXPORT_LIMITS = { maxRows: 10_000, batch: 1000 } as const;
 const MAX_WALLETS_PER_BALANCE_CALL = 10;
 
+export interface PortfolioHolding {
+  mint: string;
+  symbol: string | null;
+  name: string | null;
+  balance: number;
+  priceUsd: number | null;
+  valueUsd: number | null;
+  h24PriceChangePct: number | null;
+  totalReserveUsd: number | null;
+}
+
+export interface WalletPortfolioRead {
+  solBalance: number | null;
+  totalValueUsd: number | null;
+  totalHoldings: number;
+  lastUpdatedAt: string | null;
+  holdings: PortfolioHolding[];
+}
+
 export interface BalanceSource {
   getBalanceLamports(address: string): Promise<bigint>;
   /** Whether an RPC is configured right now, after an admin change. Defaults to present. */
   configured?(): Promise<boolean>;
+  /** Optional CoinGecko Analyst SPL portfolio reader. Only active when Analyst key is configured. */
+  getWalletPortfolio?(address: string): Promise<WalletPortfolioRead | null>;
+  portfolioConfigured?(): Promise<boolean>;
 }
 
 export interface MeDeps extends Pick<AccountDeps, 'db' | 'verifier' | 'now'> {
@@ -52,17 +74,48 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeDeps): void {
     const wallets = await db.wallet.findMany({ where: { userId: req.userId! }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: MAX_WALLETS_PER_BALANCE_CALL, select: { address: true, kind: true } });
     const source = deps.balances;
     const at = (deps.now ?? (() => new Date()))();
-    const available = source?.configured ? await source.configured() : !!source;
+    const [rpcAvailable, portfolioAvailable] = await Promise.all([
+      source?.configured ? source.configured() : Promise.resolve(!!source),
+      source?.portfolioConfigured ? source.portfolioConfigured() : Promise.resolve(!!source?.getWalletPortfolio),
+    ]);
+    const available = rpcAvailable || portfolioAvailable;
     const items = await Promise.all(wallets.map(async (w) => {
       if (!source || !available) return { address: w.address, kind: w.kind, balanceSol: null, status: 'UNKNOWN' as const };
-      try {
-        const lamports = await source.getBalanceLamports(w.address);
-        return { address: w.address, kind: w.kind, balanceSol: Number(lamports) / LAMPORTS, status: 'OK' as const };
-      } catch {
-        return { address: w.address, kind: w.kind, balanceSol: null, status: 'UNKNOWN' as const };
+      let balanceSol: number | null = null;
+      if (rpcAvailable) {
+        try {
+          const lamports = await source.getBalanceLamports(w.address);
+          balanceSol = Number(lamports) / LAMPORTS;
+        } catch {
+          balanceSol = null;
+        }
       }
+      let portfolio: WalletPortfolioRead | null = null;
+      if (portfolioAvailable && source.getWalletPortfolio) {
+        try {
+          portfolio = await source.getWalletPortfolio(w.address);
+        } catch {
+          portfolio = null;
+        }
+      }
+      if (balanceSol === null && portfolio?.solBalance != null) {
+        balanceSol = portfolio.solBalance;
+      }
+      const status = balanceSol !== null || portfolio !== null ? ('OK' as const) : ('UNKNOWN' as const);
+      return {
+        address: w.address,
+        kind: w.kind,
+        balanceSol,
+        status,
+        ...(portfolio ? {
+          totalValueUsd: portfolio.totalValueUsd,
+          totalHoldings: portfolio.totalHoldings,
+          holdingsUpdatedAt: portfolio.lastUpdatedAt,
+          holdings: portfolio.holdings,
+        } : {}),
+      };
     }));
-    return { at, items, available };
+    return { at, items, available, portfolioAvailable };
   });
 
   // Audit export of the user's own trades, paper and real, as CSV or JSON. Capped, and says so when it was.

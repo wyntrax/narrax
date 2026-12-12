@@ -1,7 +1,9 @@
 import type { Prisma, PrismaClient } from '@narra/database';
+import type { WalletOnchainSource } from '@narra/market-data';
 import { isSolanaAddress, WalletPerformance } from '@narra/shared';
 import { z } from 'zod';
 import { DISCOVERY_HOLD_LIMITS } from './walletDiscovery';
+import { preScreenCandidatesWithCoinGecko, type CoinGeckoPnlSummary } from './walletCoinGecko';
 
 /** Proven small-cap evidence that must not be discarded by a stale-capacity eviction. */
 const provenSmallCapMetrics = (perfValue: unknown) => {
@@ -50,7 +52,29 @@ const Snapshot = z.object({ checkedAt: z.string().datetime(), items: z.array(z.o
 
 /** Repeat early participation is a lead, never proof of returns. Intake is independently
  * enabled by history collection, not by publication. Existing reviews are never overwritten. */
-export async function intakeEmergingWallets(db: PrismaClient, now = new Date()) {
+export async function intakeEmergingWallets(
+  db: PrismaClient,
+  now = new Date(),
+  opts?: { cgPnlSource?: Pick<WalletOnchainSource, 'getWalletPnl'> | null },
+) {
+  let cgPnl = new Map<string, CoinGeckoPnlSummary>();
+  if (opts?.cgPnlSource !== undefined && typeof db.systemSetting?.findMany === 'function') {
+    const [emergingRow, pendingRows] = await Promise.all([
+      db.systemSetting.findUnique({ where: { key: 'wallet.discovery.emerging' } }),
+      db.walletCandidate.findMany({
+        where: { status: 'PENDING' },
+        select: { address: true },
+        orderBy: [{ score: 'desc' }, { id: 'asc' }],
+        take: 30,
+      }),
+    ]);
+    const snap = Snapshot.safeParse(emergingRow?.value);
+    const preAddresses = [
+      ...pendingRows.map(r => r.address),
+      ...(snap.success ? snap.data.items.map(i => i.address) : []),
+    ];
+    cgPnl = (await preScreenCandidatesWithCoinGecko(db, opts.cgPnlSource, preAddresses, now)).summaries;
+  }
   return db.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('wallet-evaluation-intake'))`;
     const snapshot = Snapshot.safeParse((await tx.systemSetting.findUnique({ where: { key: 'wallet.discovery.emerging' } }))?.value);
@@ -79,18 +103,20 @@ export async function intakeEmergingWallets(db: PrismaClient, now = new Date()) 
       const candidates = merged.filter(w =>
         isSolanaAddress(w.address) &&
         !rejected.has(w.address) &&
+        cgPnl.get(w.address)?.verdict !== 'WEAK' &&
         !(w.spend && w.spend.matchedTokens >= 2 && w.spend.medianMatchedQuoteSol !== null && Number(w.spend.medianMatchedQuoteSol) < WALLET_INTAKE_LIMITS.minMedianQuoteSol),
       );
       const existing = new Set((await tx.trackedWallet.findMany({ where: { address: { in: candidates.map(w => w.address) } }, select: { address: true } })).map(w => w.address));
       const holdRank = (w: typeof candidates[number]) =>
         w.hold?.stillHolding ? (w.hold.heldMs != null && w.hold.heldMs >= DISCOVERY_HOLD_LIMITS.minHeldMs ? 3 : 2) : w.hold?.stillHolding === false ? 0 : 1;
+      const cgRank = (w: typeof candidates[number]) => (cgPnl.get(w.address)?.verdict === 'PASS' ? 1 : 0);
       const spendSize = (w: typeof candidates[number]) => {
         const value = w.spend?.medianMatchedQuoteSol;
         return w.spend && w.spend.matchedTokens >= 2 && value != null && Number.isFinite(Number(value)) ? Number(value) : -1;
       };
-      // Prefer observed holders and multi-winner candidates first, then unprobed candidates, then confirmed dumpers.
+      // Prefer observed holders, CoinGecko PnL-verified, and multi-winner candidates first, then unprobed candidates, then confirmed dumpers.
       const pending = candidates.filter(w => !existing.has(w.address)).sort((a,b) =>
-        holdRank(b) - holdRank(a) || b.winnerScore - a.winnerScore || spendSize(b) - spendSize(a) || b.scannedTokens - a.scannedTokens);
+        holdRank(b) - holdRank(a) || cgRank(b) - cgRank(a) || b.winnerScore - a.winnerScore || spendSize(b) - spendSize(a) || b.scannedTokens - a.scannedTokens);
       const needed = out.capacity === 0 && pending.length > 0 ? Math.min(WALLET_INTAKE_LIMITS.perCycle, pending.length) : 0;
       out.evicted = await evictStaleProvisional(tx, now, needed);
       out.capacity += out.evicted;
