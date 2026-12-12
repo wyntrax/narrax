@@ -4,7 +4,12 @@ import { createQueues, createRedis, createPersonalResearchQueue } from '@narra/q
 import { createEventStream } from '@narra/realtime';
 import { JupiterClient } from '@narra/solana';
 import { DexScreenerSource } from '@narra/market-data';
-import { createHeliusRuntime, makeWalletEventStore } from '@narra/worker-pipeline';
+import {
+  coingeckoWalletSourceFromSettings,
+  createHeliusRuntime,
+  makeWalletEventStore,
+  summarizeCoinGeckoBalances,
+} from '@narra/worker-pipeline';
 import { aiProviderFromEnv } from '@narra/ai';
 import { createRuntimePrivyVerifier } from './auth';
 import { createRuntimeSettings } from './runtime-settings';
@@ -74,24 +79,43 @@ async function main() {
     trustProxy: process.env.TRUST_PROXY === 'true',
     // Yes or no only. The values of these settings never leave the server.
     connections: async () => {
-      const current = await helius.read();
+      const [current, cgWallet] = await Promise.all([helius.read(), coingeckoWalletSourceFromSettings(db)]);
       return [
         { name: 'privy', configured: !!(config.privyAppId.value && config.privyVerificationKey.value), purpose: 'Sign-in' },
         { name: 'helius-webhooks', configured: current.ready.webhook, purpose: 'Tracked wallet swap events' },
         { name: 'helius-rpc', configured: current.ready.rpc, purpose: 'Balances and wallet history' },
+        { name: 'coingecko-wallets', configured: !!cgWallet, purpose: 'Analyst wallet balances, PnL, and transfer enrichment' },
         { name: 'jupiter', configured: !!process.env.JUPITER_API_KEY, purpose: 'Swap quotes' },
         { name: 'ai-provider', configured: !!process.env.AI_PROVIDER_API_KEY, purpose: 'Opportunity analysis and position review' },
       ];
     },
     ops: { redisPing: async () => (await connection.ping()) === 'PONG', queueCounts: () => queues.counts(), queueHealth:()=>queues.health(), marketDataEnabled: process.env.MARKET_DATA_ENABLED !== 'false',webhookConfigured:async()=>(await helius.read()).ready.webhook,aiProviderConfigured:!!process.env.AI_PROVIDER_API_KEY },
-    balances: {
-      getBalanceLamports: async (address) => {
-        const rpc = await helius.rpc(8_000);
-        if (!rpc) throw new Error('Helius RPC is not configured');
-        return rpc.getBalanceLamports(address);
-      },
-      configured: async () => (await helius.read()).ready.rpc,
-    },
+    balances: (() => {
+      // Short 60s TTL cache per wallet address so repeated portfolio refreshes do not spend extra Analyst credits.
+      const portfolioCache = new Map<string, { at: number; value: ReturnType<typeof summarizeCoinGeckoBalances> | null }>();
+      const PORTFOLIO_TTL_MS = 60_000;
+      return {
+        getBalanceLamports: async (address: string) => {
+          const rpc = await helius.rpc(8_000);
+          if (!rpc) throw new Error('Helius RPC is not configured');
+          return rpc.getBalanceLamports(address);
+        },
+        configured: async () => (await helius.read()).ready.rpc,
+        portfolioConfigured: async () => !!(await coingeckoWalletSourceFromSettings(db)),
+        getWalletPortfolio: async (address: string) => {
+          const source = await coingeckoWalletSourceFromSettings(db);
+          if (!source) return null;
+          const nowMs = Date.now();
+          const cached = portfolioCache.get(address);
+          if (cached && nowMs - cached.at < PORTFOLIO_TTL_MS) return cached.value;
+          const snap = await source.getWalletBalances(address);
+          const summary = snap ? summarizeCoinGeckoBalances(snap, new Date(nowMs)) : null;
+          if (portfolioCache.size > 200) portfolioCache.clear();
+          portfolioCache.set(address, { at: nowMs, value: summary });
+          return summary;
+        },
+      };
+    })(),
     realtime: { stream: createEventStream(connection), readerStream: createEventStream(streamReaderConnection) },
   });
   const port = Number(process.env.API_PORT || 4000);

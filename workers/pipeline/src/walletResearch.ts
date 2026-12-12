@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@narra/database';
 import { parseFlowSuitability } from '@narra/shared';
 import { qualifyWallet } from '@narra/smart-money';
+import { CG_TRANSFERS_PREFIX, type CoinGeckoTransfersSummary } from './walletCoinGecko';
 import { walletMarketEvidence } from './walletResearchEvidence';
 
 /** Anti-rug token-flow thresholds. Tightened top-10 cap (60%) keeps concentrated farm launches out of Smart Money flows. */
@@ -74,11 +75,16 @@ type TradeWithWallet = Prisma.WalletTradeGetPayload<{
   include: { wallet: { include: { cluster: { select: { label: true; confidence: true } } } } };
 }>;
 
-async function evaluateFlowTrades(db: Pick<Prisma.TransactionClient, 'systemSetting'>, trades: TradeWithWallet[], now: Date) {
+async function evaluateFlowTrades(
+  db: Pick<Prisma.TransactionClient, 'systemSetting'>,
+  trades: TradeWithWallet[],
+  now: Date,
+  tokenMint?: string,
+) {
   const wallets = [...new Map(trades.map(t => [t.wallet.id, t.wallet])).values()];
   const [qualifications, perfRows] = await Promise.all([
     walletQualifications(db, wallets, now),
-    db.systemSetting.findMany({ where: { key: { in: wallets.flatMap(w => [`wallet.performance.${w.id}`, `wallet.history.${w.id}`, `wallet.intelligence.${w.id}`]) } } }),
+    db.systemSetting.findMany({ where: { key: { in: wallets.flatMap(w => [`wallet.performance.${w.id}`, `wallet.history.${w.id}`, `wallet.intelligence.${w.id}`, `${CG_TRANSFERS_PREFIX}${w.id}`]) } } }),
   ]);
   const byKey = new Map(perfRows.map(s => [s.key, s.value]));
   const flowEligible = new Set(wallets.filter(w => {
@@ -88,7 +94,18 @@ async function evaluateFlowTrades(db: Pick<Prisma.TransactionClient, 'systemSett
     const perf = byKey.get(`wallet.performance.${w.id}`);
     return perf === undefined || parseFlowSuitability(perf, byKey.get(`wallet.history.${w.id}`), now).suitable;
   }).map(w => w.id));
-  const qualified = trades.filter(t => flowEligible.has(t.walletId));
+  const boughtInWindow = new Set(trades.filter(t => t.side === 'BUY').map(t => t.walletId));
+  const transferInboundWallets = new Set<string>();
+  if (tokenMint) {
+    for (const w of wallets) {
+      if (!flowEligible.has(w.id) || boughtInWindow.has(w.id)) continue;
+      const tr = byKey.get(`${CG_TRANSFERS_PREFIX}${w.id}`) as Partial<CoinGeckoTransfersSummary> | undefined;
+      if (tr && Array.isArray(tr.inboundMints) && tr.inboundMints.includes(tokenMint)) {
+        transferInboundWallets.add(w.id);
+      }
+    }
+  }
+  const qualified = trades.filter(t => flowEligible.has(t.walletId) && !(t.side === 'SELL' && transferInboundWallets.has(t.walletId)));
   const entities = new Map<string, number>();
   for (const t of qualified) {
     const key = entityKeyForWallet(t.wallet);
@@ -97,7 +114,7 @@ async function evaluateFlowTrades(db: Pick<Prisma.TransactionClient, 'systemSett
   const net = [...entities.values()].reduce((sum, n) => sum + n, 0);
   const side: 'BUY' | 'SELL' = net > 0 ? 'BUY' : 'SELL';
   const supporting = [...entities.values()].filter(n => side === 'BUY' ? n >= WALLET_FLOW_LIMITS.minEntityNetSol : n <= -WALLET_FLOW_LIMITS.minEntityNetSol).length;
-  return { wallets, qualifications, qualified, entities, net, side, supporting };
+  return { wallets, qualifications, qualified, entities, net, side, supporting, transferExcludedCount: transferInboundWallets.size };
 }
 type FlowFacts = Awaited<ReturnType<typeof evaluateFlowTrades>>;
 
@@ -153,7 +170,7 @@ async function processPendingFlows(db: PrismaClient, clock: () => Date) {
     const result = await db.$transaction(async tx => {
       const attemptAt = clock();
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wallet-research:${row.tokenId}`}))`;
-      const token = await tx.token.findUnique({ where: { id: row.tokenId }, select: { blacklisted: true } });
+      const token = await tx.token.findUnique({ where: { id: row.tokenId }, select: { blacklisted: true, mint: true } });
       if (!token || token.blacklisted) {
         await tx.walletFlowCandidate.deleteMany({ where: { id: row.id } });
         return { status: 'expired' as const, reason: 'TOKEN_UNAVAILABLE' };
@@ -164,7 +181,7 @@ async function processPendingFlows(db: PrismaClient, clock: () => Date) {
         await tx.walletFlowCandidate.deleteMany({ where: { id: row.id } });
         return { status: 'expired' as const, reason: 'TRADES_UNAVAILABLE' };
       }
-      const facts = await evaluateFlowTrades(tx, trades, attemptAt);
+      const facts = await evaluateFlowTrades(tx, trades, attemptAt, token.mint);
       if (!facts.qualified.length) {
         await tx.walletFlowCandidate.deleteMany({ where: { id: row.id } });
         return { status: 'expired' as const, reason: 'NO_QUALIFIED_WALLETS' };
@@ -233,13 +250,13 @@ export async function publishWalletResearch(db: PrismaClient, clock: () => Date 
     const result = await db.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wallet-research:${tokenId}`}))`;
       const now = clock();
-      const token = await tx.token.findUnique({ where: { id: tokenId }, select: { blacklisted: true } });
+      const token = await tx.token.findUnique({ where: { id: tokenId }, select: { blacklisted: true, mint: true } });
       if (!token || token.blacklisted) return { status: 'withheld' as const, reason: 'TOKEN_UNAVAILABLE' as const };
       const last = await tx.walletResearchSignal.findFirst({ where: { tokenId }, orderBy: { createdAt: 'desc' } });
       const trades = await tx.walletTrade.findMany({ where: { tokenId, wallet: { active: true, researchReview: 'APPROVED' }, at: { gte: new Date(Math.max(+now - L.windowMs, last ? +last.createdAt + 1 : 0)), lte: now } }, orderBy: [{ at: 'asc' }, { id: 'asc' }], take: L.maxTrades + 1, include: { wallet: { include: { cluster: { select: { label: true, confidence: true } } } } } });
       if (!trades.length) return { status: 'withheld' as const, reason: 'NO_NEW_TRADES' as const };
       if (trades.length > L.maxTrades) return { status: 'withheld' as const, reason: 'TOO_MANY_TRADES' as const };
-      const facts = await evaluateFlowTrades(tx, trades, now);
+      const facts = await evaluateFlowTrades(tx, trades, now, token.mint);
       if (!facts.qualified.length) return { status: 'withheld' as const, reason: 'NO_QUALIFIED_WALLETS' as const };
       const gate = flowGateReason({ tokenAvailable: true, trades: trades.length, tooManyTrades: trades.length > L.maxTrades,
         qualifiedTrades: facts.qualified.length, newestQualifiedTradeAgeMs: facts.qualified.at(-1) ? +now - +facts.qualified.at(-1)!.at : null,

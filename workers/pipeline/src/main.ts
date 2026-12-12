@@ -23,6 +23,12 @@ import { makeLaunchEvidenceSource } from './launchEvidence';
 import { makeTradeabilitySource } from './tradeabilityEvidence';
 import { deliverEarlyRadarTelegram, telegramConfigFromSettings, TelegramBotApiTransport } from './telegram';
 import { coingeckoConfigFromSettings, tregConfigFromSettings } from './integrationSettings';
+import {
+  coingeckoWalletSourceFromSettings,
+  refreshCoinGeckoBalances,
+  refreshCoinGeckoTransfers,
+  refreshCoinGeckoWalletTrades,
+} from './walletCoinGecko';
 import {refreshRadarHolders} from './holderFallback';
 import {deliverTelegramFeedHealth} from './telegramHealth';
 import { syncWyntraxHoldings } from './wyntraxHoldings';
@@ -172,10 +178,14 @@ async function main(): Promise<void> {
     // One recompute at a time: it rewrites profiles, clusters and consensus together.
     new Worker(QUEUE_NAMES.walletIntelligence, async () => {
       const research = process.env.SMART_MONEY_RESEARCH_ENABLED === 'true';
-      const [apiPool, heliusSettings] = await Promise.all([helius.apiPool(), helius.read()]);
-      const historyEnabled = process.env.SMART_MONEY_HISTORY_ENABLED === 'true', providerConfigured = !!apiPool;
+      const [apiPool, heliusSettings, cgWallet] = await Promise.all([
+        helius.apiPool(),
+        helius.read(),
+        coingeckoWalletSourceFromSettings(db).catch(() => null),
+      ]);
+      const historyEnabled = process.env.SMART_MONEY_HISTORY_ENABLED === 'true', providerConfigured = !!apiPool || !!cgWallet;
       const intake = historyEnabled && providerConfigured
-        ? await intakeEmergingWallets(db).catch((e) => { console.error('wallet_intake_failed:', e instanceof Error ? e.message : e); return null; })
+        ? await intakeEmergingWallets(db, undefined, { cgPnlSource: cgWallet }).catch((e) => { console.error('wallet_intake_failed:', e instanceof Error ? e.message : e); return null; })
         : null;
       const reactivation = historyEnabled && providerConfigured
         ? await reactivateProvenWallets(db).catch((e) => { console.error('wallet_reactivation_failed:', e instanceof Error ? e.message : e); return null; })
@@ -185,17 +195,27 @@ async function main(): Promise<void> {
       const history = historyEnabled && apiPool
         ? await refreshResearchHistory(db, apiPool, undefined, undefined, historyOpts).catch((e) => { console.error('wallet_history_failed:', e instanceof Error ? e.message : e); return null; })
         : null;
+      const cgTrades = historyEnabled && cgWallet
+        ? await refreshCoinGeckoWalletTrades(db, cgWallet).catch((e) => { console.error('wallet_cg_trades_failed:', e instanceof Error ? e.message : e); return null; })
+        : null;
+      const cgTransfers = historyEnabled && cgWallet
+        ? await refreshCoinGeckoTransfers(db, cgWallet).catch((e) => { console.error('wallet_cg_transfers_failed:', e instanceof Error ? e.message : e); return null; })
+        : null;
+      const cgBalances = historyEnabled && cgWallet
+        ? await refreshCoinGeckoBalances(db, cgWallet).catch((e) => { console.error('wallet_cg_balances_failed:', e instanceof Error ? e.message : e); return null; })
+        : null;
       const intelligence = await recomputeWalletIntelligence(db);
       const pipeline = { checkedAt: new Date().toISOString(), historyEnabled, providerConfigured, intakeAdded: intake?.added ?? 0,
         intakeReactivated: reactivation?.reactivated ?? 0, intakeEvicted: reactivation?.evicted ?? 0,
-        scanned: history?.scanned ?? 0, failures: history?.failures ?? 0,
+        scanned: (history?.scanned ?? 0) + (cgTrades?.scannedWallets ?? 0), failures: (history?.failures ?? 0) + (cgTrades?.failures ?? 0),
+        coingecko: cgWallet ? { tradesCreated: cgTrades?.createdTrades ?? 0, transfersScanned: cgTransfers?.scannedWallets ?? 0, balancesScanned: cgBalances?.scannedWallets ?? 0 } : null,
         intelligence: { readPages:intelligence.readPages,loadMs:intelligence.loadMs,computeMs:intelligence.computeMs,publishMs:intelligence.publishMs,publicationOperations:intelligence.publicationOperations,tradesUsed:intelligence.tradesUsed } };
       await db.systemSetting.upsert({ where: { key: 'wallet.evaluation.pipeline' }, create: { key: 'wallet.evaluation.pipeline', value: pipeline }, update: { value: pipeline } });
       console.log(JSON.stringify({msg:'wallet_intelligence_complete',...pipeline.intelligence}));
       const researchOut = research
         ? await publishWalletResearch(db).catch((e) => { console.error('wallet_research_publish_failed:', e instanceof Error ? e.message : e); return 'error'; })
         : 'disabled';
-      return JSON.stringify({ ...intelligence, history, reactivation, research: researchOut });
+      return JSON.stringify({ ...intelligence, history, cgTrades, cgTransfers, cgBalances, reactivation, research: researchOut });
     }, { connection, concurrency: 1, lockDuration: 180_000 }),
     // Position monitor: recommends exits and raises alerts. It never closes a position or places an order. The AI review is optional.
     new Worker(QUEUE_NAMES.positionMonitor, async () => JSON.stringify(await monitorPositions(db, { llm })), { connection, concurrency: 1 }),

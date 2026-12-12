@@ -32,6 +32,7 @@ export * from './realtimePublisher';
 export * from './systemConfig';
 export * from './telegram';
 export * from './integrationSettings';
+export * from './walletCoinGecko';
 export * from './heliusSettings';
 export * from './socialTokens';
 export * from './walletResearch';

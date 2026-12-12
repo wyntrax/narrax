@@ -198,6 +198,7 @@
   "noTrades":"Belum ada transaksi tersimpan untuk akun ini.",
   "wallets":"Dompet dan saldo","walletsEmpty":"Belum ada dompet transaksi tersimpan untuk akun ini.",
   "address":"Alamat","kind":"Jenis","balance":"Saldo SOL","balanceUnknown":"Tidak diketahui","balancesUnavailable":"Pembacaan saldo tidak dikonfigurasi pada deployment ini. Saldo yang hilang tetap tidak diketahui, bukan nol.",
+  "totalUsd":"Total nilai (USD)","splHoldings":"Kepemilikan token SPL ({count})","holdingToken":"Token","holdingQty":"Saldo","holdingValue":"Nilai (USD)","holdingChange":"24j",
   "walletNote":"Ini dompet transaksi akun, bukan dompet yang ditautkan untuk masuk."
  },
  "analyticsBody":"Apa yang terjadi setelah keputusan agen sebelumnya. Sampel kecil diberi label; semua ini bukan janji hasil di masa depan.",

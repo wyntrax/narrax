@@ -316,3 +316,37 @@ it('drains up to 20 confirmed automated bots per cycle (even when capacity > 0) 
  expect(evictedIds).toHaveLength(20);
  expect(evictedIds).not.toContain('stale-human');
 });
+it('uses CoinGecko Analyst /pnl pre-screening to filter WEAK candidates and prioritize PASS candidates',async()=>{
+ const weakAddr='27HFmP7ccLadGswvQfvea4o3juLw75cPF4V6jWpHM3MX';
+ const passAddr='GqNqnEoFzjzpCWV3Febyb3ea9BBF9PuaFjRBvH2XArFL';
+ const createMany=vi.fn(async(args:{data:{address:string}[]})=>({count:args.data.length}));
+ const upsert=vi.fn(async()=>({}));
+ const settings=new Map<string,unknown>();
+ const tx={
+  $executeRaw:vi.fn(async()=>0),
+  systemSetting:{findUnique:async()=>({value:{checkedAt:now.toISOString(),items:[{address:weakAddr,scannedTokens:8},{address:passAddr,scannedTokens:3}]}}),upsert},
+  trackedWallet:{count:async()=>0,findMany:async()=>[],createMany},
+  walletCandidate:{findMany:async()=>[]},
+ };
+ const db={
+  systemSetting:{
+   findUnique:tx.systemSetting.findUnique,
+   findMany:async({where}:{where:{key:{in:string[]}}})=>where.key.in.flatMap(k=>settings.has(k)?[{key:k,value:settings.get(k)}]:[]),
+   upsert:async({where,create}:{where:{key:string};create:{value:unknown}})=>{settings.set(where.key,create.value);return create;},
+  },
+  walletCandidate:{findMany:async()=>[]},
+  $transaction:async(fn:(tx:unknown)=>unknown)=>fn(tx),
+ } as unknown as PrismaClient;
+ const cgPnlSource={
+  getWalletPnl:vi.fn(async(address:string)=>address===weakAddr
+   ? {walletAddress:address,totalRealizedPnlUsd:-300,totalUnrealizedPnlUsd:0,totalTokens:8,tokenStats:[{network:'solana',address:'M1',name:null,symbol:null,decimals:6,realizedPnlUsd:-300,unrealizedPnlUsd:null,avgBuyPriceUsd:1,avgSellPriceUsd:0.4,totalBuyCount:1,totalSellCount:1,totalBuyAmount:500,totalSellAmount:500,totalBuyUsd:500,totalSellUsd:200}]}
+   : {walletAddress:address,totalRealizedPnlUsd:600,totalUnrealizedPnlUsd:0,totalTokens:5,tokenStats:[
+     {network:'solana',address:'M1',name:null,symbol:null,decimals:6,realizedPnlUsd:300,unrealizedPnlUsd:null,avgBuyPriceUsd:1,avgSellPriceUsd:2,totalBuyCount:1,totalSellCount:1,totalBuyAmount:100,totalSellAmount:100,totalBuyUsd:300,totalSellUsd:600},
+     {network:'solana',address:'M2',name:null,symbol:null,decimals:6,realizedPnlUsd:200,unrealizedPnlUsd:null,avgBuyPriceUsd:1,avgSellPriceUsd:2,totalBuyCount:1,totalSellCount:1,totalBuyAmount:100,totalSellAmount:100,totalBuyUsd:200,totalSellUsd:400},
+     {network:'solana',address:'M3',name:null,symbol:null,decimals:6,realizedPnlUsd:100,unrealizedPnlUsd:null,avgBuyPriceUsd:1,avgSellPriceUsd:2,totalBuyCount:1,totalSellCount:1,totalBuyAmount:100,totalSellAmount:100,totalBuyUsd:100,totalSellUsd:200},
+   ]}),
+ };
+ const res=await intakeEmergingWallets(db,now,{cgPnlSource});
+ expect(res).toMatchObject({added:1,considered:1});
+ expect(createMany.mock.calls[0]?.[0].data.map(w=>w.address)).toEqual([passAddr]);
+});

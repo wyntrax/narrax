@@ -198,6 +198,7 @@
   "noTrades":"No trade is stored for this account yet.",
   "wallets":"Wallets and balances","walletsEmpty":"No trading wallet is stored for this account yet.",
   "address":"Address","kind":"Kind","balance":"SOL balance","balanceUnknown":"Unknown","balancesUnavailable":"Balance reads are not configured on this deployment. A missing balance stays unknown, never zero.",
+  "totalUsd":"Total value (USD)","splHoldings":"SPL token holdings ({count})","holdingToken":"Token","holdingQty":"Balance","holdingValue":"Value (USD)","holdingChange":"24h",
   "walletNote":"These are the account's own trading wallets, not the wallets linked for sign-in."
  },
  "analyticsBody":"What happened after past agent decisions. Small samples are labelled; none of this is a promise of future results.",
