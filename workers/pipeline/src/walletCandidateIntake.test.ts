@@ -350,3 +350,28 @@ it('uses CoinGecko Analyst /pnl pre-screening to filter WEAK candidates and prio
  expect(res).toMatchObject({added:1,considered:1});
  expect(createMany.mock.calls[0]?.[0].data.map(w=>w.address)).toEqual([passAddr]);
 });
+it('skips CoinGecko /pnl pre-screening when candidates are already in TrackedWallet',async()=>{
+ const trackedAddr='27HFmP7ccLadGswvQfvea4o3juLw75cPF4V6jWpHM3MX';
+ const createMany=vi.fn(async()=>({count:0}));
+ const upsert=vi.fn(async()=>({}));
+ const tx={
+  $executeRaw:vi.fn(async()=>0),
+  systemSetting:{findUnique:async()=>({value:{checkedAt:now.toISOString(),items:[{address:trackedAddr,scannedTokens:5}]}}),upsert},
+  trackedWallet:{count:async()=>1,findMany:async()=>[{address:trackedAddr}],createMany},
+  walletCandidate:{findMany:async()=>[]},
+ };
+ const db={
+  systemSetting:{
+   findUnique:tx.systemSetting.findUnique,
+   findMany:async()=>[],
+   upsert,
+  },
+  trackedWallet:{findMany:async()=>[{address:trackedAddr}]},
+  walletCandidate:{findMany:async()=>[]},
+  $transaction:async(fn:(tx:unknown)=>unknown)=>fn(tx),
+ } as unknown as PrismaClient;
+ const getWalletPnl=vi.fn(async()=>{throw new Error('should not be called');});
+ const res=await intakeEmergingWallets(db,now,{cgPnlSource:{getWalletPnl}});
+ expect(res).toMatchObject({added:0});
+ expect(getWalletPnl).not.toHaveBeenCalled();
+});

@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@narra/database';
 import { USDC_MINT, WSOL_MINT, type WalletOnchainTrade } from '@narra/market-data';
+import { KNOWN_SERVICE_FUNDERS } from '@narra/smart-money';
 import {
   CG_PNL_PREFIX,
   coingeckoWalletSourceFromSettings,
   mapCoinGeckoTradeToSwap,
   preScreenCandidatesWithCoinGecko,
+  refreshCoinGeckoTransfers,
   summarizeCoinGeckoBalances,
   summarizeCoinGeckoPnl,
 } from './walletCoinGecko';
@@ -82,6 +84,49 @@ describe('walletCoinGecko', () => {
       ],
     }, now);
     expect(passSummary.verdict).toBe('PASS');
+
+    // Micro-profit ($0.80) across 3 tokens must NOT pass
+    const microSummary = summarizeCoinGeckoPnl({
+      walletAddress: W1,
+      totalRealizedPnlUsd: 0.8,
+      totalUnrealizedPnlUsd: 0,
+      totalTokens: 3,
+      tokenStats: [
+        { network: 'solana', address: 'M1', name: null, symbol: null, decimals: 6, realizedPnlUsd: 0.3, unrealizedPnlUsd: null, avgBuyPriceUsd: 1, avgSellPriceUsd: 1.3, totalBuyCount: 1, totalSellCount: 1, totalBuyAmount: 1, totalSellAmount: 1, totalBuyUsd: 1, totalSellUsd: 1.3 },
+        { network: 'solana', address: 'M2', name: null, symbol: null, decimals: 6, realizedPnlUsd: 0.3, unrealizedPnlUsd: null, avgBuyPriceUsd: 1, avgSellPriceUsd: 1.3, totalBuyCount: 1, totalSellCount: 1, totalBuyAmount: 1, totalSellAmount: 1, totalBuyUsd: 1, totalSellUsd: 1.3 },
+        { network: 'solana', address: 'M3', name: null, symbol: null, decimals: 6, realizedPnlUsd: 0.2, unrealizedPnlUsd: null, avgBuyPriceUsd: 1, avgSellPriceUsd: 1.2, totalBuyCount: 1, totalSellCount: 1, totalBuyAmount: 1, totalSellAmount: 1, totalBuyUsd: 1, totalSellUsd: 1.2 },
+      ],
+    }, now);
+    expect(microSummary.verdict).toBe('NEUTRAL');
+
+    // Negative organic PnL <= -$50 across >= 3 organic tokens is WEAK even if raw airdrop total is positive
+    const negOrganicSummary = summarizeCoinGeckoPnl({
+      walletAddress: W1,
+      totalRealizedPnlUsd: 500,
+      totalUnrealizedPnlUsd: 0,
+      totalTokens: 4,
+      tokenStats: [
+        { network: 'solana', address: T1, name: null, symbol: null, decimals: 6, realizedPnlUsd: 560, unrealizedPnlUsd: null, avgBuyPriceUsd: 0, avgSellPriceUsd: 1, totalBuyCount: 0, totalSellCount: 1, totalBuyAmount: 0, totalSellAmount: 560, totalBuyUsd: 0, totalSellUsd: 560 },
+        { network: 'solana', address: 'M1', name: null, symbol: null, decimals: 6, realizedPnlUsd: -25, unrealizedPnlUsd: null, avgBuyPriceUsd: 1, avgSellPriceUsd: 0.5, totalBuyCount: 1, totalSellCount: 1, totalBuyAmount: 50, totalSellAmount: 50, totalBuyUsd: 50, totalSellUsd: 25 },
+        { network: 'solana', address: 'M2', name: null, symbol: null, decimals: 6, realizedPnlUsd: -20, unrealizedPnlUsd: null, avgBuyPriceUsd: 1, avgSellPriceUsd: 0.6, totalBuyCount: 1, totalSellCount: 1, totalBuyAmount: 50, totalSellAmount: 50, totalBuyUsd: 50, totalSellUsd: 30 },
+        { network: 'solana', address: 'M3', name: null, symbol: null, decimals: 6, realizedPnlUsd: -15, unrealizedPnlUsd: null, avgBuyPriceUsd: 1, avgSellPriceUsd: 0.7, totalBuyCount: 1, totalSellCount: 1, totalBuyAmount: 50, totalSellAmount: 50, totalBuyUsd: 50, totalSellUsd: 35 },
+      ],
+    }, now);
+    expect(negOrganicSummary.verdict).toBe('WEAK');
+
+    // High-volume micro-spray (>= 10 organic tokens with <= $5 realized PnL) is WEAK
+    const spraySummary = summarizeCoinGeckoPnl({
+      walletAddress: W1,
+      totalRealizedPnlUsd: 2,
+      totalUnrealizedPnlUsd: 0,
+      totalTokens: 10,
+      tokenStats: Array.from({ length: 10 }, (_, idx) => ({
+        network: 'solana', address: `Spray${idx}`, name: null, symbol: null, decimals: 6,
+        realizedPnlUsd: 0.2, unrealizedPnlUsd: null, avgBuyPriceUsd: 1, avgSellPriceUsd: 1.02,
+        totalBuyCount: 1, totalSellCount: 1, totalBuyAmount: 10, totalSellAmount: 10, totalBuyUsd: 10, totalSellUsd: 10.2,
+      })),
+    }, now);
+    expect(spraySummary.verdict).toBe('WEAK');
   });
 
   it('pre-screens candidates with strict cache reuse and per-cycle cap', async () => {
@@ -142,21 +187,68 @@ describe('walletCoinGecko', () => {
     expect(mapCoinGeckoTradeToSwap({ ...base, fromTokenAddress: T1, toTokenAddress: 'OtherToken111111111111111111111111111111111' }, W1, 100)).toBeNull();
   });
 
-  it('filters dust holdings and keeps liquid/valuable SPL tokens in balance summary', () => {
+  it('filters dust holdings, keeps liquid/valuable SPL tokens, and flags concentrated pool-size holdings', () => {
     const summary = summarizeCoinGeckoBalances({
       walletAddress: W1,
-      totalValueUsd: 1700,
-      totalHoldings: 3,
+      totalValueUsd: 502_700,
+      totalHoldings: 4,
       lastUpdatedAt: '2026-12-11T23:55:00Z',
       balances: [
         { network: 'solana', address: '11111111111111111111111111111111', tokenType: 'native', name: 'Solana', symbol: 'SOL', decimals: 9, coingeckoCoinId: 'solana', balanceRaw: '1000000000', balance: 10, priceUsd: 100, valueUsd: 1000, h24PriceChangePct: 2, totalReserveUsd: 1e9 },
         { network: 'solana', address: T1, tokenType: 'spl', name: 'PerpUp', symbol: 'PERPUP', decimals: 6, coingeckoCoinId: null, balanceRaw: '500', balance: 500, priceUsd: 1.4, valueUsd: 700, h24PriceChangePct: 12, totalReserveUsd: 25000 },
+        { network: 'solana', address: 'FarmMint11111111111111111111111111111111111', tokenType: 'spl', name: 'Farm', symbol: 'FARM', decimals: 6, coingeckoCoinId: null, balanceRaw: '500000000', balance: 500_000_000, priceUsd: 0.001, valueUsd: 500_000, h24PriceChangePct: 0, totalReserveUsd: 510_000 },
         { network: 'solana', address: 'DustMint11111111111111111111111111111111111', tokenType: 'spl', name: 'Spam', symbol: 'SPAM', decimals: 6, coingeckoCoinId: null, balanceRaw: '1', balance: 1, priceUsd: 0.0001, valueUsd: 0.0001, h24PriceChangePct: 0, totalReserveUsd: 1 },
       ],
     }, now);
 
     expect(summary.solBalance).toBe(10);
-    expect(summary.holdings).toHaveLength(1);
-    expect(summary.holdings[0]).toMatchObject({ mint: T1, symbol: 'PERPUP', valueUsd: 700 });
+    expect(summary.concentratedHoldings).toBe(1);
+    expect(summary.holdings).toHaveLength(2);
+    expect(summary.holdings[0]).toMatchObject({ mint: 'FarmMint11111111111111111111111111111111111', valueUsd: 500_000 });
+    expect(summary.holdings[1]).toMatchObject({ mint: T1, symbol: 'PERPUP', valueUsd: 700 });
+  });
+
+  it('skips KNOWN_SERVICE_FUNDERS and sub-0.001 SOL dust transfers when linking transfer clusters', async () => {
+    const cexAddr = [...KNOWN_SERVICE_FUNDERS][0]!;
+    const upsertedRels: unknown[] = [];
+    const db = {
+      $queryRaw: vi.fn(async () => [{ id: 'w1', address: W1 }]),
+      trackedWallet: {
+        findMany: vi.fn(async () => [
+          { id: 'w1', address: W1 },
+          { id: 'w2', address: W2 },
+          { id: 'w-cex', address: cexAddr },
+        ]),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+      walletTrade: { findMany: vi.fn(async () => []) },
+      walletRelationship: {
+        upsert: vi.fn(async (args: unknown) => { upsertedRels.push(args); return args; }),
+        findMany: vi.fn(async () => [{ fromId: 'w1', toId: 'w2', confidence: 'HIGH' }]),
+      },
+      walletCluster: {
+        deleteMany: vi.fn(async () => ({ count: 0 })),
+        create: vi.fn(async () => ({})),
+      },
+      systemSetting: { upsert: vi.fn(async () => ({})) },
+      $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
+    } as unknown as PrismaClient;
+
+    const getWalletTransfers = vi.fn(async () => ({
+      nextCursor: null,
+      transfers: [
+        // CEX address must be skipped
+        { id: '1', blockNumber: 1, txHash: 'tx1', direction: 'in' as const, tokenAddress: WSOL_MINT, amountRaw: '1000000000', amount: 1, at: now.toISOString(), fromAddress: cexAddr, toAddress: W1, name: 'SOL', symbol: 'SOL', decimals: 9 },
+        // Dust SOL ping (< 0.001 SOL) must be skipped
+        { id: '2', blockNumber: 2, txHash: 'tx2', direction: 'in' as const, tokenAddress: '11111111111111111111111111111111', amountRaw: '5000', amount: 0.000005, at: now.toISOString(), fromAddress: W2, toAddress: W1, name: 'SOL', symbol: 'SOL', decimals: 9 },
+        // Legit transfer between W1 and W2 must link
+        { id: '3', blockNumber: 3, txHash: 'tx3', direction: 'out' as const, tokenAddress: WSOL_MINT, amountRaw: '500000000', amount: 0.5, at: now.toISOString(), fromAddress: W1, toAddress: W2, name: 'SOL', symbol: 'SOL', decimals: 9 },
+      ],
+    }));
+
+    const out = await refreshCoinGeckoTransfers(db, { getWalletTransfers }, now);
+    expect(out.relationshipsCreated).toBe(1);
+    expect(upsertedRels).toHaveLength(1);
+    expect(upsertedRels[0]).toMatchObject({ where: { fromId_toId_kind: { fromId: 'w1', toId: 'w2', kind: 'TRANSFER' } } });
   });
 });

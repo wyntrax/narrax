@@ -69,11 +69,28 @@ export async function intakeEmergingWallets(
       }),
     ]);
     const snap = Snapshot.safeParse(emergingRow?.value);
-    const preAddresses = [
+    const rawPreAddresses = [...new Set([
       ...pendingRows.map(r => r.address),
       ...(snap.success ? snap.data.items.map(i => i.address) : []),
-    ];
-    cgPnl = (await preScreenCandidatesWithCoinGecko(db, opts.cgPnlSource, preAddresses, now)).summaries;
+    ])];
+    if (rawPreAddresses.length > 0) {
+      const [trackedRows, rejectedRows] = await Promise.all([
+        typeof db.trackedWallet?.findMany === 'function'
+          ? db.trackedWallet.findMany({ where: { address: { in: rawPreAddresses } }, select: { address: true } })
+          : Promise.resolve([]),
+        typeof db.walletCandidate?.findMany === 'function'
+          ? db.walletCandidate.findMany({ where: { status: 'REJECTED', address: { in: rawPreAddresses } }, select: { address: true } })
+          : Promise.resolve([]),
+      ]);
+      const excluded = new Set([
+        ...trackedRows.map(r => r.address),
+        ...rejectedRows.map(r => r.address),
+      ]);
+      const preAddresses = rawPreAddresses.filter(a => !excluded.has(a));
+      if (preAddresses.length > 0) {
+        cgPnl = (await preScreenCandidatesWithCoinGecko(db, opts.cgPnlSource, preAddresses, now)).summaries;
+      }
+    }
   }
   return db.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('wallet-evaluation-intake'))`;
