@@ -111,6 +111,7 @@ export const WalletDetailSchema=z.object({
   history:z.object({checkedAt:date,scanned:number,accepted:number,skipped:number,capped:z.boolean(),windowDays:number}).nullish(),
   onchainHoldings:z.object({
     checkedAt:date,lastUpdatedAt:date.nullable().optional(),totalValueUsd:nullable,totalHoldings:number,solBalance:nullable,
+    concentratedHoldings:z.number().int().nonnegative().optional(),
     holdings:z.array(z.object({mint:text,symbol:text.nullable(),name:text.nullable(),balance:number,priceUsd:nullable,valueUsd:nullable,h24PriceChangePct:nullable,totalReserveUsd:nullable}))
   }).nullish(),
   onchainTransfers:z.object({checkedAt:date,inboundMints:z.array(text),linkedWallets:number}).nullish(),

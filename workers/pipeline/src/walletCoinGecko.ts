@@ -11,6 +11,7 @@ import {
 } from '@narra/market-data';
 import { SwapEventSchema, type SwapEvent } from '@narra/queue';
 import { sanitizeUntrusted } from '@narra/shared';
+import { KNOWN_SERVICE_FUNDERS } from '@narra/smart-money';
 import { coingeckoConfigFromSettings } from './integrationSettings';
 import { makeWalletEventStore } from './prismaStores';
 import { DISCOVERY_EXCLUDED_ADDRESSES } from './tokenWalletDiscovery';
@@ -73,6 +74,7 @@ export interface CoinGeckoBalancesSummary {
   totalValueUsd: number | null;
   totalHoldings: number;
   solBalance: number | null;
+  concentratedHoldings?: number;
   holdings: CoinGeckoHoldingItem[];
 }
 
@@ -135,9 +137,18 @@ export function summarizeCoinGeckoPnl(pnl: WalletPnlSnapshot, now: Date): CoinGe
   }
   organicRealizedPnlUsd = Math.round(organicRealizedPnlUsd * 100) / 100;
   let verdict: CoinGeckoPnlSummary['verdict'] = 'NEUTRAL';
-  if (organicTokens >= 3 && organicRealizedPnlUsd > 0 && profitableOrganicTokens >= 2) {
+  if (
+    organicTokens >= 3 &&
+    profitableOrganicTokens >= 2 &&
+    profitableOrganicTokens / organicTokens >= 0.35 &&
+    organicRealizedPnlUsd >= 50
+  ) {
     verdict = 'PASS';
-  } else if (pnl.totalTokens >= 5 && organicRealizedPnlUsd < -100 && (pnl.totalRealizedPnlUsd ?? 0) <= 0) {
+  } else if (
+    (organicTokens >= 3 && organicRealizedPnlUsd <= -50) ||
+    (pnl.totalTokens >= 5 && (pnl.totalRealizedPnlUsd ?? 0) <= -100) ||
+    (organicTokens >= 10 && organicRealizedPnlUsd <= 5)
+  ) {
     verdict = 'WEAK';
   }
   return {
@@ -155,6 +166,7 @@ export function summarizeCoinGeckoPnl(pnl: WalletPnlSnapshot, now: Date): CoinGe
 
 export function summarizeCoinGeckoBalances(snap: WalletBalancesSnapshot, now: Date): CoinGeckoBalancesSummary {
   let solBalance: number | null = null;
+  let concentratedHoldings = 0;
   const holdings: CoinGeckoHoldingItem[] = [];
   for (const b of snap.balances) {
     if (b.tokenType === 'native' || b.address === NATIVE_SOL_ADDRESS) {
@@ -165,6 +177,15 @@ export function summarizeCoinGeckoBalances(snap: WalletBalancesSnapshot, now: Da
     const val = b.valueUsd ?? 0;
     const res = b.totalReserveUsd ?? 0;
     if (val < CG_WALLET_BUDGETS.minBalanceDisplayUsd && res < CG_WALLET_BUDGETS.minBalanceReserveUsd) continue;
+    if (
+      b.valueUsd != null &&
+      b.valueUsd >= 1000 &&
+      b.totalReserveUsd != null &&
+      b.totalReserveUsd > 0 &&
+      b.valueUsd >= b.totalReserveUsd * 0.5
+    ) {
+      concentratedHoldings++;
+    }
     holdings.push({
       mint: b.address,
       symbol: b.symbol ? sanitizeUntrusted(b.symbol, 24) || null : null,
@@ -184,6 +205,7 @@ export function summarizeCoinGeckoBalances(snap: WalletBalancesSnapshot, now: Da
     totalValueUsd: snap.totalValueUsd,
     totalHoldings: snap.totalHoldings,
     solBalance,
+    concentratedHoldings,
     holdings: holdings.slice(0, CG_WALLET_BUDGETS.maxStoredHoldings),
   };
 }
@@ -446,8 +468,14 @@ export async function refreshCoinGeckoTransfers(
         if (tr.direction === 'in' && Number.isFinite(ts) && ts >= sevenDaysAgo && !QUOTE_MINTS.has(tr.tokenAddress) && BASE58_ADDRESS.test(tr.tokenAddress)) {
           inboundMints.add(tr.tokenAddress);
         }
+        if ((tr.tokenAddress === NATIVE_SOL_ADDRESS || tr.tokenAddress === WSOL_MINT) && tr.amount < 0.001) continue;
         const peerAddr = tr.direction === 'in' ? tr.fromAddress : tr.toAddress;
-        if (!peerAddr || peerAddr === wallet.address || DISCOVERY_EXCLUDED_ADDRESSES.has(peerAddr)) continue;
+        if (
+          !peerAddr ||
+          peerAddr === wallet.address ||
+          DISCOVERY_EXCLUDED_ADDRESSES.has(peerAddr) ||
+          KNOWN_SERVICE_FUNDERS.has(peerAddr)
+        ) continue;
         const peerId = addressToId.get(peerAddr);
         if (!peerId || peerId === wallet.id) continue;
         const prev = peerCounts.get(peerId) ?? { count: 0, quoteTransfer: false, lastMint: tr.tokenAddress };
