@@ -235,13 +235,40 @@ async function main(): Promise<void> {
     }, { connection, concurrency: 2 }),
     new Worker(QUEUE_NAMES.tokenResolution, async () => {
       const deps = await marketDepsFor();
-      return JSON.stringify({
-        mentionLinks: await attributeNarrativeMentions(db),
-        ...(await resolveTokens(db, undefined, { safety: radarSafety, tradeability, launchEvidence: deps?.launchEvidence ?? null })),
-        social: await scanSocialTokens(db, { quotes: deps?.quotes ?? null, safety: radarSafety, tradeability, launchEvidence: deps?.launchEvidence ?? null }).catch(() => 'social scan failed'),
-        signals: await synthesizeSignalOpportunities(db, new Date(), { onOpportunityCreated: (mint) => queues.enqueueTradeEvidenceRefresh(mint) }).catch(() => 'signal opportunities failed'),
+      let mentionLinks: unknown = 'mention links failed';
+      let resolution: Awaited<ReturnType<typeof resolveTokens>> | { resolution: string } = { resolution: 'token resolution failed' };
+      let resolveError: unknown = null;
+
+      try {
+        mentionLinks = await attributeNarrativeMentions(db);
+      } catch (err) {
+        console.error('[token-resolution] attributeNarrativeMentions failed:', err);
+      }
+
+      try {
+        resolution = await resolveTokens(db, undefined, { safety: radarSafety, tradeability, launchEvidence: deps?.launchEvidence ?? null });
+      } catch (err) {
+        resolveError = err;
+        console.error('[token-resolution] resolveTokens failed:', err);
+      }
+
+      const social = await scanSocialTokens(db, { quotes: deps?.quotes ?? null, safety: radarSafety, tradeability, launchEvidence: deps?.launchEvidence ?? null }).catch((err) => {
+        console.error('[token-resolution] scanSocialTokens failed:', err);
+        return 'social scan failed';
       });
-    }, { connection, concurrency: 1 }),
+      const signals = await synthesizeSignalOpportunities(db, new Date(), { onOpportunityCreated: (mint) => queues.enqueueTradeEvidenceRefresh(mint) }).catch((err) => {
+        console.error('[token-resolution] synthesizeSignalOpportunities failed:', err);
+        return 'signal opportunities failed';
+      });
+
+      if (resolveError) throw resolveError;
+      return JSON.stringify({
+        mentionLinks,
+        ...resolution,
+        social,
+        signals,
+      });
+    }, { connection, concurrency: 1, lockDuration: 180_000 }),
     // One refresh at a time: the sources are rate limited per process.
     new Worker(QUEUE_NAMES.marketData, async () => {
       const deps = await marketDepsFor();
@@ -254,7 +281,7 @@ async function main(): Promise<void> {
         ...(deps.maxInfoCalls ? { maxInfoCalls: deps.maxInfoCalls } : {}),
         ...(holderBudget ? { holderFallback: holderBudget } : {}),
       }));
-    }, { connection, concurrency: 1 }),
+    }, { connection, concurrency: 1, lockDuration: 180_000 }),
     // Radar-cohort holders need a 60-minute gate, but the market run is already close to its
     // 5-minute schedule. Refresh a few cohort tokens a minute instead of lengthening that run.
     new Worker(QUEUE_NAMES.holderRefresh, async () => {
