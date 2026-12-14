@@ -73,15 +73,36 @@ export async function resolveTokens(db: PrismaClient, at?: Date, deps: { safety?
     const seen = new Set(matched.map((x) => x.t.id));
     const linkIds = links.map((l) => l.tokenId).filter((id) => !seen.has(id));
     if (linkIds.length) {
-      const linked = await db.token.findMany({
-        where: { id: { in: linkIds }, blacklisted: false },
-        include: { metrics: { orderBy: { at: 'desc' }, take: 1 }, holders: { orderBy: { at: 'desc' }, take: 1 }, consensus: { orderBy: { at: 'desc' }, take: 1 }, risk: { orderBy: { at: 'desc' }, take: 1 } },
-      });
-      const score = new Map(links.map((l) => [l.tokenId, l.matchScore]));
-      const social=await socialOpportunityEvidence(db,n.id,linked.filter(t=>matchScore(n.name,t)<MATCH_THRESHOLD),now);
-      for (const t of linked) {
-        if(matchScore(n.name,t)<MATCH_THRESHOLD&&!social.has(t.id))continue;
-        matched.push({ t, match: score.get(t.id) ?? MATCH_THRESHOLD });
+      const linkedMeta: { id: string; mint: string; symbol: string; name: string }[] = [];
+      for (let i = 0; i < linkIds.length; i += 2_000) {
+        const rows = await db.token.findMany({
+          where: { id: { in: linkIds.slice(i, i + 2_000) }, blacklisted: false },
+          select: { id: true, mint: true, symbol: true, name: true },
+        });
+        linkedMeta.push(...rows);
+      }
+
+      const nameLinked = linkedMeta.filter((t) => matchScore(n.name, t) >= MATCH_THRESHOLD);
+      const nonNameLinked = linkedMeta.filter((t) => matchScore(n.name, t) < MATCH_THRESHOLD);
+      const social = nonNameLinked.length
+        ? await socialOpportunityEvidence(db, n.id, nonNameLinked, now)
+        : new Map<string, { accounts: number; posts: number; manipulationRisk: number }>();
+
+      const qualifyingIds = [
+        ...nameLinked.map((t) => t.id),
+        ...nonNameLinked.filter((t) => social.has(t.id)).map((t) => t.id),
+      ];
+      if (qualifyingIds.length) {
+        const score = new Map(links.map((l) => [l.tokenId, l.matchScore]));
+        for (let i = 0; i < qualifyingIds.length; i += 500) {
+          const fullTokens = await db.token.findMany({
+            where: { id: { in: qualifyingIds.slice(i, i + 500) } },
+            include: { metrics: { orderBy: { at: 'desc' }, take: 1 }, holders: { orderBy: { at: 'desc' }, take: 1 }, consensus: { orderBy: { at: 'desc' }, take: 1 }, risk: { orderBy: { at: 'desc' }, take: 1 } },
+          });
+          for (const t of fullTokens) {
+            matched.push({ t, match: score.get(t.id) ?? MATCH_THRESHOLD });
+          }
+        }
       }
     }
 
@@ -262,6 +283,6 @@ export async function resolveTokens(db: PrismaClient, at?: Date, deps: { safety?
       }
     }
   }
-  await saveResearchDiagnostics(db, 'narrative', now, out);
+  await saveResearchDiagnostics(db, 'narrative', at ?? new Date(), out);
   return out;
 }

@@ -65,10 +65,11 @@ export async function scanSocialTokens(db: PrismaClient, deps: { quotes: MarketQ
   const out: SocialScanSummary = { rowsRead: 0, groupsQualified: 0, tokensCreated: 0, metricsWritten: 0, mintsUnverified: 0, cashtagsResolved: 0, cashtagsAmbiguous: 0, tokensEvaluated: 0, tokensResolved: 0, holderPriorityCandidates: 0, holderPriorityOmitted: 0, earlyCandidates: 0, evidenceSkipped: {}, alerts: 0, safetyPass: 0, safetyUnknown: 0, safetyBlocked: 0, pruned: 0, errors: [] };
   const priorityIds: string[] = [];
   const finish = async () => {
+    const completedAt = at ?? new Date();
     out.holderPriorityCandidates = Math.min(priorityIds.length, COVERAGE_LIMITS.maxCandidates);
     out.holderPriorityOmitted = Math.max(0, priorityIds.length - COVERAGE_LIMITS.maxCandidates);
-    await saveSocialPriority(db, priorityIds, now);
-    await saveResearchDiagnostics(db, 'social', now, out);
+    await saveSocialPriority(db, priorityIds, completedAt);
+    await saveResearchDiagnostics(db, 'social', completedAt, out);
     return out;
   };
 
