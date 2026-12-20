@@ -24,6 +24,13 @@ export const CoinGeckoApiKey = z.string().trim().min(1).max(300);
 export const CoinGeckoBaseUrl = z.string().trim().max(500).refine(
   v => v === '' || /^https:\/\/[^\s#]+$/i.test(v) || /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?:\/[^\s#]*)?$/i.test(v)
 );
+export const AiApiKey = z.string().trim().min(1).max(300);
+export const AiBaseUrl = z.string().trim().max(500).refine(
+  v => v === '' || /^https:\/\/[^\s#]+$/i.test(v) || /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?:\/[^\s#]*)?$/i.test(v)
+);
+export const AiRequestStyle = z.enum(['standard', 'bare', 'full']);
+export const AI_DEFAULT_BASE_URL = 'https://api.vikey.ai/v1';
+export const AI_DEFAULT_REQUEST_STYLE = 'standard' as const;
 
 export const COINGECKO_ONCHAIN_DEFAULT_URL = 'https://pro-api.coingecko.com/api/v3/onchain';
 export const COINGECKO_DEFAULT_MIN_INTERVAL_MS = 1_200;
@@ -51,13 +58,16 @@ export const INTEGRATION_SETTING_SCHEMAS = {
   'integrations.coingecko.base_url': CoinGeckoBaseUrl,
   'integrations.coingecko.min_interval_ms': z.number().int().min(200).max(60_000),
   'integrations.coingecko.max_info_calls_per_run': z.number().int().min(1).max(120),
+  'integrations.ai.api_key': AiApiKey,
+  'integrations.ai.base_url': AiBaseUrl,
+  'integrations.ai.request_style': AiRequestStyle,
 } as const;
 
 export type IntegrationSettingKey = keyof typeof INTEGRATION_SETTING_SCHEMAS;
 export const INTEGRATION_SETTING_KEYS = Object.keys(INTEGRATION_SETTING_SCHEMAS) as IntegrationSettingKey[];
 
 /** Values that must never be returned to a browser or written to the audit log. */
-export const SECRET_INTEGRATION_KEYS = ['integrations.telegram.bot_token', 'integrations.treg.token', 'integrations.wyntrax.api_key', 'integrations.coingecko.api_key'] as const satisfies readonly IntegrationSettingKey[];
+export const SECRET_INTEGRATION_KEYS = ['integrations.telegram.bot_token', 'integrations.treg.token', 'integrations.wyntrax.api_key', 'integrations.coingecko.api_key', 'integrations.ai.api_key'] as const satisfies readonly IntegrationSettingKey[];
 
 export const isSecretIntegrationKey = (key: string): key is (typeof SECRET_INTEGRATION_KEYS)[number] =>
   (SECRET_INTEGRATION_KEYS as readonly string[]).includes(key);
@@ -103,11 +113,18 @@ export interface CoinGeckoIntegrationSettings {
   maxInfoCallsPerRun: Sourced<number>;
 }
 
+export interface AiIntegrationSettings {
+  apiKey: Sourced<string>;
+  baseUrl: Sourced<string>;
+  requestStyle: Sourced<'standard' | 'bare' | 'full'>;
+}
+
 export interface EffectiveIntegrations {
   telegram: TelegramIntegrationSettings;
   treg: TregIntegrationSettings;
   wyntrax: WyntraxIntegrationSettings;
   coingecko: CoinGeckoIntegrationSettings;
+  ai: AiIntegrationSettings;
   /** Keys that are stored but no longer validate. They are ignored, never applied. */
   invalid: string[];
 }
@@ -213,6 +230,22 @@ export function effectiveIntegrations(rows: readonly IntegrationRow[], env: Reco
       ? sourced(envText(env.COINGECKO_ONCHAIN_BASE_URL), 'environment')
       : sourced(COINGECKO_ONCHAIN_DEFAULT_URL, 'default');
 
+  const storedAiUrl = get('integrations.ai.base_url') as string | undefined;
+  const aiBaseUrl = storedAiUrl !== undefined && storedAiUrl !== ''
+    ? sourced(storedAiUrl, 'database')
+    : envText(env.AI_BASE_URL) !== ''
+      ? sourced(envText(env.AI_BASE_URL), 'environment')
+      : sourced(AI_DEFAULT_BASE_URL, 'default');
+
+  const storedAiStyle = get('integrations.ai.request_style') as 'standard' | 'bare' | 'full' | undefined;
+  const envAiStyle = envText(env.AI_REQUEST_STYLE);
+  const envAiStyleParsed = AiRequestStyle.safeParse(envAiStyle);
+  const aiRequestStyle: Sourced<'standard' | 'bare' | 'full'> = storedAiStyle !== undefined
+    ? sourced(storedAiStyle, 'database')
+    : envAiStyleParsed.success
+      ? sourced(envAiStyleParsed.data, 'environment')
+      : sourced(AI_DEFAULT_REQUEST_STYLE, 'default');
+
   return {
     telegram: {
       enabled: telegramEnabled,
@@ -241,6 +274,11 @@ export function effectiveIntegrations(rows: readonly IntegrationRow[], env: Reco
       baseUrl: coingeckoBaseUrl,
       minIntervalMs: pickNumber('integrations.coingecko.min_interval_ms', env.COINGECKO_MIN_INTERVAL_MS, COINGECKO_DEFAULT_MIN_INTERVAL_MS),
       maxInfoCallsPerRun: pickNumber('integrations.coingecko.max_info_calls_per_run', env.COINGECKO_MAX_INFO_CALLS_PER_RUN, COINGECKO_DEFAULT_MAX_INFO_CALLS),
+    },
+    ai: {
+      apiKey: pickText('integrations.ai.api_key', env.AI_PROVIDER_API_KEY ?? ''),
+      baseUrl: aiBaseUrl,
+      requestStyle: aiRequestStyle,
     },
     invalid: [...invalid],
   };

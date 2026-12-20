@@ -22,7 +22,7 @@ import { makeRadarSafetySource } from './radarSafetyEvidence';
 import { makeLaunchEvidenceSource } from './launchEvidence';
 import { makeTradeabilitySource } from './tradeabilityEvidence';
 import { deliverEarlyRadarTelegram, telegramConfigFromSettings, TelegramBotApiTransport } from './telegram';
-import { coingeckoConfigFromSettings, tregConfigFromSettings } from './integrationSettings';
+import { aiProviderFromSettings, coingeckoConfigFromSettings, tregConfigFromSettings } from './integrationSettings';
 import {
   coingeckoWalletSourceFromSettings,
   refreshCoinGeckoBalances,
@@ -157,9 +157,10 @@ async function main(): Promise<void> {
   if (!startup.ready.rpc) console.log('no Helius RPC URL: wallet funding and discovery scans are off');
   if (!startup.ready.webhook) console.log('wallet webhook sync is off: set the Helius API key, webhook URL and webhook secret on the admin page or in the environment');
 
-  // With no key the AI jobs skip. Nothing else depends on them, and nothing trades on their absence.
-  const llm = aiProviderFromEnv();
-  if (!llm) console.log('no AI provider configured');
+  // Admin-managed AI provider settings (with env fallback), cached briefly and read per job so saves need no restart.
+  const llmFallback = aiProviderFromEnv();
+  const llmFor = () => aiProviderFromSettings(db).catch(() => llmFallback);
+  if (!(await llmFor())) console.log('no AI provider configured (set in Admin → Integrations or AI_PROVIDER_API_KEY)');
 
   // Registering the repeating jobs owned by this role. Done in an async block because this file runs as CommonJS under tsx, which has no top-level await.
   const scheduled = (async () => {
@@ -236,20 +237,20 @@ async function main(): Promise<void> {
       return JSON.stringify({ ...intelligence, history, cgTrades, cgTransfers, cgBalances, reactivation, research: researchOut });
     }, { connection, concurrency: 1, lockDuration: 180_000 }) },
     // Position monitor: recommends exits and raises alerts. It never closes a position or places an order. The AI review is optional.
-    { queue: QUEUE_NAMES.positionMonitor, create: () => new Worker(QUEUE_NAMES.positionMonitor, async () => JSON.stringify(await monitorPositions(db, { llm })), { connection, concurrency: 1 }) },
+    { queue: QUEUE_NAMES.positionMonitor, create: () => new Worker(QUEUE_NAMES.positionMonitor, async () => JSON.stringify(await monitorPositions(db, { llm: await llmFor() })), { connection, concurrency: 1 }) },
     { queue: QUEUE_NAMES.aiAnalysis, create: () => new Worker(QUEUE_NAMES.aiAnalysis, async () => {
       const refreshEvidence = async (mint: string) => {
         const deps = await marketDepsFor();
         return deps ? refreshTradeEvidence(db, deps, mint, new Date()).catch(() => null) : null;
       };
-      return JSON.stringify(await runAiAnalysis(db, { llm, refreshEvidence }));
+      return JSON.stringify(await runAiAnalysis(db, { llm: await llmFor(), refreshEvidence }));
     }, { connection, concurrency: 1 }) },
     { queue: QUEUE_NAMES.aiScreening, create: () => new Worker(QUEUE_NAMES.aiScreening, async (j) => {
       const refreshEvidence = async (mint: string) => {
         const deps = await marketDepsFor();
         return deps ? refreshTradeEvidence(db, deps, mint, new Date()).catch(() => null) : null;
       };
-      return JSON.stringify(await processScreeningJob(db, { llm, refreshEvidence }, AiScreeningJobSchema.parse(j.data)));
+      return JSON.stringify(await processScreeningJob(db, { llm: await llmFor(), refreshEvidence }, AiScreeningJobSchema.parse(j.data)));
     }, { connection, concurrency: 2 }) },
     { queue: QUEUE_NAMES.tokenResolution, create: () => new Worker(QUEUE_NAMES.tokenResolution, async () => {
       const deps = await marketDepsFor();

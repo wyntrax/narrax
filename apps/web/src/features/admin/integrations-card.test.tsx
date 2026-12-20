@@ -54,5 +54,19 @@ describe('integrations admin form',()=>{
   await waitFor(()=>expect(api.saveIntegrations).toHaveBeenCalledOnce());
   await waitFor(()=>expect((screen.getByLabelText(en.integrations.botToken) as HTMLInputElement).value).toBe(''));
  });
+ it('saves changed AI provider settings with a write-only key',async()=>{
+  const {api}=setup();
+  fireEvent.change(screen.getByLabelText(en.integrations.aiApiKey),{target:{value:'sk-new-secret'}});
+  fireEvent.change(screen.getByLabelText(en.integrations.aiBaseUrl),{target:{value:'https://custom.ai/v1'}});
+  fireEvent.change(screen.getByLabelText(en.integrations.aiRequestStyle),{target:{value:'full'}});
+  fireEvent.change(screen.getByLabelText(en.integrations.reason),{target:{value:'Rotate AI provider'}});
+  fireEvent.click(screen.getByRole('button',{name:en.integrations.save}));
+  await waitFor(()=>expect(api.saveIntegrations).toHaveBeenCalledWith({
+   'integrations.ai.api_key':'sk-new-secret',
+   'integrations.ai.base_url':'https://custom.ai/v1',
+   'integrations.ai.request_style':'full',
+  },'Rotate AI provider'));
+  await waitFor(()=>expect((screen.getByLabelText(en.integrations.aiApiKey) as HTMLInputElement).value).toBe(''));
+ });
  it('has matching EN and ID integration message keys',()=>{expect(Object.keys(en.integrations).sort()).toEqual(Object.keys(id.integrations).sort());});
 });

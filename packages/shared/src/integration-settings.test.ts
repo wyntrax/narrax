@@ -82,4 +82,26 @@ describe('integration settings',()=>{
   expect(IntegrationSettingsInput.safeParse({'integrations.coingecko.min_interval_ms':100}).success).toBe(false);
   expect(IntegrationSettingsInput.safeParse({'integrations.coingecko.max_info_calls_per_run':121}).success).toBe(false);
  });
+ it('resolves AI provider settings from database over environment with write-only secret',()=>{
+  const envOnly=effectiveIntegrations([],{AI_PROVIDER_API_KEY:'sk-env',AI_BASE_URL:'https://example.ai/v1',AI_REQUEST_STYLE:'bare'});
+  expect(envOnly.ai).toEqual({
+   apiKey:{value:'sk-env',source:'environment'},
+   baseUrl:{value:'https://example.ai/v1',source:'environment'},
+   requestStyle:{value:'bare',source:'environment'},
+  });
+  const dbWins=effectiveIntegrations([
+   {key:'integrations.ai.api_key',value:'sk-db'},
+   {key:'integrations.ai.base_url',value:'https://custom.ai/v1'},
+   {key:'integrations.ai.request_style',value:'full'},
+  ],{AI_PROVIDER_API_KEY:'sk-env',AI_REQUEST_STYLE:'bare'});
+  expect(dbWins.ai).toEqual({
+   apiKey:{value:'sk-db',source:'database'},
+   baseUrl:{value:'https://custom.ai/v1',source:'database'},
+   requestStyle:{value:'full',source:'database'},
+  });
+  expect(isSecretIntegrationKey('integrations.ai.api_key')).toBe(true);
+  expect(isSecretIntegrationKey('integrations.ai.base_url')).toBe(false);
+  expect(isSecretIntegrationKey('integrations.ai.request_style')).toBe(false);
+  expect(IntegrationSettingsInput.safeParse({'integrations.ai.request_style':'invalid'}).success).toBe(false);
+ });
 });

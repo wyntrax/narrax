@@ -14,7 +14,7 @@ import {
   TelegramChatId,
   type IntegrationSettingKey,
 } from '@narra/shared';
-import { TelegramBotApiTransport, type TelegramSendResult } from '@narra/worker-pipeline';
+import { TelegramBotApiTransport, invalidateAiProviderCache, type TelegramSendResult } from '@narra/worker-pipeline';
 import { makeRequireAdmin, type AccountDeps } from './account';
 import { invalidateWyntraxCheckConfig } from './entitlements/wyntraxCheck';
 
@@ -100,6 +100,11 @@ export function registerIntegrationRoutes(app: FastifyInstance, deps: Integratio
         minIntervalMs: effective.coingecko.minIntervalMs,
         maxInfoCallsPerRun: effective.coingecko.maxInfoCallsPerRun,
       },
+      ai: {
+        apiKey: { configured: !!effective.ai.apiKey.value, source: effective.ai.apiKey.source },
+        baseUrl: { value: effective.ai.baseUrl.value || null, source: effective.ai.baseUrl.source },
+        requestStyle: effective.ai.requestStyle,
+      },
       invalid: effective.invalid,
     };
   }
@@ -153,6 +158,9 @@ export function registerIntegrationRoutes(app: FastifyInstance, deps: Integratio
     await db.$transaction(writes);
     if (Object.keys(settings).some((k) => k.startsWith('integrations.wyntrax.'))) {
       invalidateWyntraxCheckConfig();
+    }
+    if (Object.keys(settings).some((k) => k.startsWith('integrations.ai.'))) {
+      invalidateAiProviderCache();
     }
     return view();
   });
