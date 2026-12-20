@@ -5,7 +5,7 @@ import {describe,expect,it,vi} from 'vitest';
 import {registerIntegrationRoutes,type TelegramTestSender} from './integrations';
 import {registerHttpHardening} from './http';
 
-function setup(env:Record<string,string|undefined>={},send?:TelegramTestSender){
+function setup(env:Record<string,string|undefined>={},send?:TelegramTestSender,fetchImpl?:typeof fetch){
  const rows=new Map<string,unknown>();
  const audits:{userId:string;action:string;detail:unknown}[]=[];
  const db={
@@ -16,6 +16,7 @@ function setup(env:Record<string,string|undefined>={},send?:TelegramTestSender){
    return null;
   }},
   systemSetting:{
+   findUnique:async({where}:{where:{key:string}})=>rows.has(where.key)?{key:where.key,value:rows.get(where.key)}:null,
    findMany:async({where}:{where:{key:{in:string[]}}})=>[...rows.entries()].filter(([key])=>where.key.in.includes(key)).map(([key,value])=>({key,value})),
    upsert:async({where,create}:{where:{key:string};create:{value:unknown}})=>{rows.set(where.key,create.value);return{key:where.key,value:create.value};},
   },
@@ -24,7 +25,7 @@ function setup(env:Record<string,string|undefined>={},send?:TelegramTestSender){
  } as unknown as PrismaClient;
  const app=Fastify();
  const sender=send??vi.fn(async()=>({ok:true as const,messageId:'9'}));
- registerIntegrationRoutes(app,{db,verifier:{verify:async token=>({privyUserId:token})},telegramSend:sender,env});
+ registerIntegrationRoutes(app,{db,verifier:{verify:async token=>({privyUserId:token})},telegramSend:sender,env,...(fetchImpl?{fetch:fetchImpl}:{})});
  return {app,db,rows,audits,sender};
 }
 const headers=(token='admin')=>({authorization:`Bearer ${token}`});
@@ -87,6 +88,22 @@ describe('admin integration settings',()=>{
    send.mockResolvedValueOnce({ok:false,status:400,description:'Bad Request: chat not found'});
    const bad=await app.inject({url:'/v1/admin/integrations/telegram/test',method:'POST',headers:headers(),payload:{chatId:'-100123',botToken:'123:secret'}});
    expect(bad.statusCode).toBe(502);expect(bad.json().error).toBe('TELEGRAM_TEST_FAILED');expect(bad.body).not.toContain('123:secret');
+  }finally{await app.close();}
+ });
+ it('tests AI provider without saving or leaking the key and reports missing key or HTTP failure',async()=>{
+  const fetchMock=vi.fn<typeof fetch>(async()=>new Response(JSON.stringify({choices:[{message:{content:'OK'}}],usage:{prompt_tokens:3,completion_tokens:1}}),{status:200,headers:{'content-type':'application/json'}}));
+  const {app,audits,rows}=setup({},undefined,fetchMock);try{
+   const missing=await app.inject({url:'/v1/admin/integrations/ai/test',method:'POST',headers:headers(),payload:{}});
+   expect(missing.statusCode).toBe(400);expect(missing.json().error).toBe('AI_KEY_REQUIRED');
+   rows.set('ai.models',{fastModel:'glm-4.7'});
+   const ok=await app.inject({url:'/v1/admin/integrations/ai/test',method:'POST',headers:headers(),payload:{apiKey:'sk-test-secret',baseUrl:'https://opencode.ai/inference/go/openai/v1',requestStyle:'standard'}});
+   expect(ok.statusCode).toBe(200);expect(ok.json()).toMatchObject({ok:true,model:'glm-4.7'});expect(ok.body).not.toContain('sk-test-secret');
+   expect(audits.at(-1)).toMatchObject({action:'integration.ai_tested',detail:{model:'glm-4.7'}});
+   expect(JSON.stringify(audits.at(-1))).not.toContain('sk-test-secret');
+   fetchMock.mockResolvedValueOnce(new Response('bad model sk-test-secret',{status:400}));
+   fetchMock.mockResolvedValueOnce(new Response('bad model sk-test-secret',{status:400}));
+   const bad=await app.inject({url:'/v1/admin/integrations/ai/test',method:'POST',headers:headers(),payload:{apiKey:'sk-test-secret',model:'wrong-model'}});
+   expect(bad.statusCode).toBe(502);expect(bad.json().error).toBe('AI_TEST_FAILED');expect(bad.json().model).toBe('wrong-model');expect(bad.body).not.toContain('sk-test-secret');
   }finally{await app.close();}
  });
 });

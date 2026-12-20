@@ -15,7 +15,7 @@ const initial:Integrations={
 };
 
 function setup(){
- const api={saveIntegrations:vi.fn<AdminApi['saveIntegrations']>().mockResolvedValue(initial),testTelegram:vi.fn<AdminApi['testTelegram']>().mockResolvedValue({ok:true,messageId:'8'})} as unknown as AdminApi;
+ const api={saveIntegrations:vi.fn<AdminApi['saveIntegrations']>().mockResolvedValue(initial),testTelegram:vi.fn<AdminApi['testTelegram']>().mockResolvedValue({ok:true,messageId:'8'}),testAi:vi.fn<AdminApi['testAi']>().mockResolvedValue({ok:true,latencyMs:140,model:'glm-4.7'})} as unknown as AdminApi;
  render(<NextIntlClientProvider locale="en" messages={{workspace:en}}><QueryClientProvider client={new QueryClient({defaultOptions:{mutations:{retry:false}}})}><IntegrationsForm api={api} initial={initial}/></QueryClientProvider></NextIntlClientProvider>);
  return {api};
 }
@@ -67,6 +67,15 @@ describe('integrations admin form',()=>{
    'integrations.ai.request_style':'full',
   },'Rotate AI provider'));
   await waitFor(()=>expect((screen.getByLabelText(en.integrations.aiApiKey) as HTMLInputElement).value).toBe(''));
+ });
+ it('tests the AI provider without saving and shows connected status',async()=>{
+  const {api}=setup();
+  fireEvent.change(screen.getByLabelText(en.integrations.aiApiKey),{target:{value:'sk-live-test'}});
+  fireEvent.change(screen.getByLabelText(en.integrations.aiBaseUrl),{target:{value:'https://opencode.ai/inference/go/openai/v1'}});
+  fireEvent.click(screen.getByRole('button',{name:en.integrations.aiTest}));
+  await screen.findByText('Connected to glm-4.7 (140 ms).');
+  expect(api.testAi).toHaveBeenCalledWith({apiKey:'sk-live-test',baseUrl:'https://opencode.ai/inference/go/openai/v1',requestStyle:'standard'});
+  expect(api.saveIntegrations).not.toHaveBeenCalled();
  });
  it('has matching EN and ID integration message keys',()=>{expect(Object.keys(en.integrations).sort()).toEqual(Object.keys(id.integrations).sort());});
 });

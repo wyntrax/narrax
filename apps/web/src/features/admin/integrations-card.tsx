@@ -104,6 +104,12 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
   const aiState=baseline.ai??DEFAULT_AI;
   const cgKeyAvailable=!!form.coingeckoApiKey.trim()||cgState.apiKey.configured;
   const cgTest=useMutation({mutationFn:()=>api.testCoinGecko(form.coingeckoApiKey.trim()||undefined,form.coingeckoBaseUrl.trim()||undefined)});
+  const aiKeyAvailable=!!form.aiApiKey.trim()||aiState.apiKey.configured;
+  const aiTest=useMutation({mutationFn:()=>api.testAi({
+    ...(form.aiApiKey.trim()?{apiKey:form.aiApiKey.trim()}:{}),
+    ...(form.aiBaseUrl.trim()?{baseUrl:form.aiBaseUrl.trim()}:{}),
+    requestStyle:form.aiRequestStyle,
+  })});
   const error=(e:unknown)=>{
     const code=e instanceof ApiError?e.code:'';
     if(code==='TELEGRAM_NOT_CONFIGURED')return t('notConfiguredError');
@@ -114,6 +120,8 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
     if(code==='COINGECKO_UNAUTHORIZED')return t('coingeckoUnauthorized');
     if(code==='COINGECKO_RATE_LIMITED')return t('rateLimited');
     if(code==='COINGECKO_TEST_FAILED')return t('coingeckoTestFailed');
+    if(code==='AI_KEY_REQUIRED')return t('aiKeyRequired');
+    if(code==='AI_TEST_FAILED')return t('aiTestFailed');
     if(code==='INVALID_INPUT')return t('invalid');
     if(code==='UNAUTHORIZED'||code==='FORBIDDEN')return t('unauthorized');
     if(code==='RATE_LIMITED')return t('rateLimited');
@@ -157,6 +165,8 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
       <div className="admin-field"><label htmlFor="integration-ai-key">{t('aiApiKey')}</label><input id="integration-ai-key" type="password" autoComplete="off" spellCheck={false} maxLength={300} value={form.aiApiKey} placeholder={aiState.apiKey.configured?t('aiKeySaved'):t('aiKeyMissing')} onChange={event=>set('aiApiKey',event.target.value)}/><small>{t('aiApiKeyHelp')} · {t('current')}: {aiState.apiKey.configured?t('configured'):t('notConfigured')} ({source(aiState.apiKey.source)})</small></div>
       <div className="admin-field"><label htmlFor="integration-ai-url">{t('aiBaseUrl')}</label><input id="integration-ai-url" maxLength={500} placeholder="https://api.vikey.ai/v1" value={form.aiBaseUrl} onChange={event=>set('aiBaseUrl',event.target.value.trim())}/><small>{t('aiBaseUrlHelp')} · {t('source')}: {source(aiState.baseUrl.source)}</small></div>
       <div className="admin-field"><label htmlFor="integration-ai-style">{t('aiRequestStyle')}</label><select id="integration-ai-style" value={form.aiRequestStyle} onChange={event=>set('aiRequestStyle',event.target.value as 'standard'|'bare'|'full')}><option value="standard">{t('aiStyleStandard')}</option><option value="bare">{t('aiStyleBare')}</option><option value="full">{t('aiStyleFull')}</option></select><small>{t('aiRequestStyleHelp')} · {t('source')}: {source(aiState.requestStyle.source)}</small></div>
+      <div className="admin-actions"><button type="button" className="research-control" disabled={!aiKeyAvailable||aiTest.isPending||save.isPending} onClick={()=>aiTest.mutate()}>{t('aiTest')}</button></div>
+      {aiTest.isSuccess&&<p role="status" className="admin-ok">{t('aiTested',{latencyMs:aiTest.data.latencyMs,model:aiTest.data.model})}</p>}{aiTest.isError&&<p role="alert" className="admin-bad">{error(aiTest.error)}</p>}
     </fieldset>
     <div className="admin-field"><label htmlFor="integration-reason">{t('reason')}</label><input id="integration-reason" maxLength={300} required value={reason} onChange={event=>{save.reset();setReason(event.target.value);}}/></div>
     <div className="admin-actions"><button type="submit" className="research-control admin-primary" disabled={!valid||save.isPending}>{t('save')}</button></div>

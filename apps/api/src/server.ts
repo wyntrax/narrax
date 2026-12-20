@@ -82,17 +82,17 @@ async function main() {
     trustProxy: process.env.TRUST_PROXY === 'true',
     // Yes or no only. The values of these settings never leave the server.
     connections: async () => {
-      const [current, cgWallet] = await Promise.all([helius.read(), coingeckoWalletSourceFromSettings(db)]);
+      const [current, cgWallet, aiProvider] = await Promise.all([helius.read(), coingeckoWalletSourceFromSettings(db), aiProviderFromSettings(db).catch(() => chatLlm)]);
       return [
         { name: 'privy', configured: !!(config.privyAppId.value && config.privyVerificationKey.value), purpose: 'Sign-in' },
         { name: 'helius-webhooks', configured: current.ready.webhook, purpose: 'Tracked wallet swap events' },
         { name: 'helius-rpc', configured: current.ready.rpc, purpose: 'Balances and wallet history' },
         { name: 'coingecko-wallets', configured: !!cgWallet, purpose: 'Analyst wallet balances, PnL, and transfer enrichment' },
         { name: 'jupiter', configured: !!process.env.JUPITER_API_KEY, purpose: 'Swap quotes' },
-        { name: 'ai-provider', configured: !!process.env.AI_PROVIDER_API_KEY, purpose: 'Opportunity analysis and position review' },
+        { name: 'ai-provider', configured: Boolean(aiProvider), purpose: 'Opportunity analysis and position review' },
       ];
     },
-    ops: { redisPing: async () => (await connection.ping()) === 'PONG', queueCounts: () => queues.counts(), queueHealth:()=>queues.health(), marketDataEnabled: process.env.MARKET_DATA_ENABLED !== 'false',webhookConfigured:async()=>(await helius.read()).ready.webhook,aiProviderConfigured:!!process.env.AI_PROVIDER_API_KEY },
+    ops: { redisPing: async () => (await connection.ping()) === 'PONG', queueCounts: () => queues.counts(), queueHealth:()=>queues.health(), marketDataEnabled: process.env.MARKET_DATA_ENABLED !== 'false', automationEnabled: process.env.AUTOMATION_ENABLED === 'true', webhookConfigured:async()=>(await helius.read()).ready.webhook, aiProviderConfigured:async()=>Boolean(await aiProviderFromSettings(db).catch(()=>chatLlm)) },
     balances: (() => {
       // Short 60s TTL cache per wallet address so repeated portfolio refreshes do not spend extra Analyst credits.
       const portfolioCache = new Map<string, { at: number; value: ReturnType<typeof summarizeCoinGeckoBalances> | null }>();

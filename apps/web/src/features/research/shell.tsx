@@ -68,11 +68,13 @@ export function ResearchShell({children,theme}:{children:ReactNode;theme:string}
     if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){
      e.preventDefault();
      setCmdOpen(open=>!open);
+    }else if(e.key==='Escape'&&aiOpen&&!cmdOpen){
+     setAiOpen(false);
     }
    };
    window.addEventListener('keydown',onKey);
    return()=>window.removeEventListener('keydown',onKey);
-  },[]);
+  },[aiOpen,cmdOpen]);
 
   const toggleAi=()=>{
    if(!aiOpen&&chatAllowed)setAiMounted(true);
@@ -174,12 +176,13 @@ export function ResearchShell({children,theme}:{children:ReactNode;theme:string}
 
    <main id="main" className="research-main" tabIndex={-1}><div className="research-wrap">{locked?<Locked tier={access.features[feature!]?.requiredTier}/>:children}<footer className="research-footer"><p className="research-disclaimer">{t('researchOnly')}</p><div className="research-footer-actions"><Link href="/early-access" className="research-control">{t('access')} ↗</Link><LocaleToggle/><ThemeToggle initial={theme} showLabel/></div></footer></div></main>
 
-   {aiOpen&&<aside className="research-context ws-ai-drawer" aria-label={t('agent')}>
+   {aiOpen&&<div className="ws-ai-backdrop" aria-hidden="true" onClick={()=>setAiOpen(false)}/>}
+   {aiOpen&&!chatAllowed&&<aside className="research-context ws-ai-drawer" aria-label={t('agent')}>
     <div className="ws-ai-drawer-head">
      <h2><Bot size={16} aria-hidden="true"/>{t('agent')}</h2>
      <button type="button" className="research-control ws-icon-tool" onClick={()=>setAiOpen(false)} aria-label={t('close')}><X size={15} aria-hidden="true"/></button>
     </div>
-    {!chatAllowed&&<Locked tier={access.features['research.chat']?.requiredTier}/>}
+    <Locked tier={access.features['research.chat']?.requiredTier}/>
    </aside>}
    {aiMounted&&chatAllowed&&<aside className={`research-context ws-ai-drawer${aiOpen?'':' ws-ai-hidden'}`} aria-label={t('agent')} aria-hidden={!aiOpen||undefined}>
     <div className="ws-ai-drawer-head">
