@@ -1,12 +1,16 @@
 'use client';
 import {TokenIdentity} from './token-identity';
 import {useLocale,useTranslations} from 'next-intl';
+import * as Tabs from '@radix-ui/react-tabs';
 import {Activity,ArrowUpRight,Bell,Briefcase,Clock,Compass,Flame,Info,RefreshCw,TrendingDown,TrendingUp,Wallet} from 'lucide-react';
 import {snapshotCopy} from '@/content/research-snapshot';
+import {proCopy} from '@/features/pro-research/copy';
+import {PersonalBriefingPage} from '@/features/pro-research/pages';
 import {Link} from '@/i18n/navigation';
-import {useResearchQuery} from './session';
+import {hasFeature,useResearch,useResearchQuery} from './session';
 import {OverviewSchema} from './contracts';
 import {PageHeading,Section,Metrics,Loading,ResourceError,Locked,Empty,Stamp,useFormat} from './ui';
+import './research-pages.css';
 import './overview.css';
 
 function stageTone(stage:string){
@@ -18,7 +22,8 @@ function stageTone(stage:string){
 
 export function OverviewPage(){
  const t=useTranslations('workspace'),f=useFormat(),query=useResearchQuery('overview',OverviewSchema);
- const copy=snapshotCopy[useLocale()==='id'?'id':'en'];
+ const locale=useLocale()==='id'?'id':'en',copy=snapshotCopy[locale],pro=proCopy[locale];
+ const {access}=useResearch(),briefingAllowed=hasFeature(access,'research.personal_briefing');
  return <div className="overview-page">
   <PageHeading
    title={t('overviewTitle')}
@@ -31,6 +36,12 @@ export function OverviewPage(){
    }
   />
 
+  <Tabs.Root defaultValue="overview" className="ws-tabs">
+   <Tabs.List className="ws-tab-list" aria-label={t('overviewTitle')}>
+    <Tabs.Trigger className="ws-tab" value="overview">{t('overview')}</Tabs.Trigger>
+    <Tabs.Trigger className="ws-tab" value="briefing">{pro.briefing}{!briefingAllowed&&<span className="ws-tab-chip">{access.features['research.personal_briefing']?.requiredTier??'PRO'}</span>}</Tabs.Trigger>
+   </Tabs.List>
+   <Tabs.Content className="ws-tab-panel" value="overview">
   {query.isError?<ResourceError error={query.error} retry={()=>void query.refetch()}/>:query.isPending?<Loading/>:(()=>{
    const data=query.data,bar=data.bar;
    const heatPct=bar?.narrativeHeat!=null?Math.max(0,Math.min(100,bar.narrativeHeat)):null;
@@ -121,20 +132,27 @@ export function OverviewPage(){
      </Section>
 
      <Section title={t('topOpportunity')} action={<Link href="/app/opportunities">{t('opportunities')} ↗</Link>}>
-      {data.locked.opportunities?<Locked/>:data.strip.hottestOpportunity?<details open className="research-history overview-opportunity-details">
-       <summary>{t('trench.historicalModels')}</summary>
-       <p className="research-notice overview-history-note">{t('trench.historyNote')}</p>
+      {data.locked.opportunities?<Locked/>:data.strip.hottestOpportunity?<div className="overview-opportunity-details">
        <div className="opportunity-highlight overview-opportunity-card">
         <div className="overview-opp-head">
-         <span className="overview-opp-narrative">{data.strip.hottestOpportunity.narrative?.name??t('noLinkedNarrative')}</span>
+         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
+          <span className="overview-opp-narrative">{data.strip.hottestOpportunity.narrative?.name??t('noLinkedNarrative')}</span>
+          <span className="overview-stage overview-stage-neutral">{t('enhance.recordedSnapshot')}</span>
+         </div>
          <h3><Link href={`/app/tokens/${encodeURIComponent(data.strip.hottestOpportunity.token.mint)}`}><TokenIdentity {...data.strip.hottestOpportunity.token} compact/> <ArrowUpRight size={15} aria-hidden="true"/></Link></h3>
         </div>
         <Metrics items={[{label:t('score'),value:f.number(data.strip.hottestOpportunity.score)},{label:t('price'),value:f.usd(data.strip.hottestOpportunity.token.priceUsd)},{label:t('marketCap'),value:f.usd(data.strip.hottestOpportunity.token.marketCapUsd)}]}/>
+        <Stamp at={data.strip.hottestOpportunity.createdAt}/>
        </div>
-      </details>:<Empty/>}
+      </div>:<Empty/>}
      </Section>
     </div>
    </>;
   })()}
+   </Tabs.Content>
+   <Tabs.Content className="ws-tab-panel" value="briefing">
+    <PersonalBriefingPage embedded/>
+   </Tabs.Content>
+  </Tabs.Root>
  </div>;
 }

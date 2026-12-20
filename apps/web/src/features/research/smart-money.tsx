@@ -12,7 +12,8 @@ import {usePagination} from './pagination';
 import {PageHeading,Section,Metrics,Facts,DataTable,Loading,ResourceError,Empty,Pager,Stamp,Locked,useFormat} from './ui';
 import './smart-money.css';
 import {QualificationBadge,WalletFlows,EmergingWallets} from './wallet-research';
-import {InvestigationLink} from '../investigation/link';
+import {investigationCopy} from '../investigation/copy';
+import {InvestigationPage} from '../investigation/page';
 import {WalletLeaderboard} from './wallet-ranking';
 import {TradeAmount,TradeValuation,TradeValuationNote} from './wallet-trade-values';
 
@@ -34,12 +35,12 @@ const WALLET_STYLES=['NARRATIVE_LEADER','EARLY_MOMENTUM','SWING','ROTATION','SCA
 /** Tracked-wallet directory. Scores are labelled unverified model estimates, and a missing value never becomes zero. */
 export function SmartMoneyPage(){
   const t=useTranslations('workspace'),[input,setInput]=useState(''),[search,setSearch]=useState(''),[source,setSource]=useState(''),[style,setStyle]=useState(''),[hideAutomated,setHideAutomated]=useState(false),[sort,setSort]=useState<Sort>('recent');
-  const {access}=useResearch(),rankingsAllowed=hasFeature(access,'research.smart_money_rankings');
- const id=useLocale()==='id',research=useTranslations('workspace.smartResearch');
- const labels={rankings:id?'Peringkat':'Rankings',directory:id?'Direktori wallet':'Wallet directory',flows:research('flows'),emerging:research('emerging')};
-   return <div className="sm-page"><PageHeading title={t('smartMoney')} body={t('enhance.walletBody')} actions={<InvestigationLink/>}/>
-   <Tabs.Root defaultValue="rankings" className="sm-tabs">
-    <Tabs.List className="sm-tab-list" aria-label={t('smartMoney')}>{Object.entries(labels).map(([value,label])=><Tabs.Trigger key={value} className="sm-tab" value={value}>{label}{value==='rankings'&&!rankingsAllowed&&<span className="sm-chip">{access.features['research.smart_money_rankings']?.requiredTier??'PRO'}</span>}</Tabs.Trigger>)}</Tabs.List>
+  const {access}=useResearch(),rankingsAllowed=hasFeature(access,'research.smart_money_rankings'),investigationAllowed=hasFeature(access,'research.smart_money_investigation');
+ const locale=useLocale()==='id'?'id':'en',id=locale==='id',research=useTranslations('workspace.smartResearch'),inv=investigationCopy[locale];
+ const labels={rankings:id?'Peringkat':'Rankings',directory:id?'Direktori wallet':'Wallet directory',flows:research('flows'),emerging:research('emerging'),forensics:inv.suiteInvestigation};
+   return <div className="sm-page"><PageHeading title={t('smartMoney')} body={t('enhance.walletBody')}/>
+   <Tabs.Root defaultValue={rankingsAllowed?'rankings':'flows'} className="sm-tabs">
+    <Tabs.List className="sm-tab-list" aria-label={t('smartMoney')}>{Object.entries(labels).map(([value,label])=><Tabs.Trigger key={value} className="sm-tab" value={value}>{label}{value==='rankings'&&!rankingsAllowed&&<span className="sm-chip">{access.features['research.smart_money_rankings']?.requiredTier??'PRO'}</span>}{value==='forensics'&&!investigationAllowed&&<span className="sm-chip">{access.features['research.smart_money_investigation']?.requiredTier??'PRO'}</span>}</Tabs.Trigger>)}</Tabs.List>
     <Tabs.Content className="sm-tab-panel" value="rankings">{rankingsAllowed?<WalletLeaderboard/>:<Locked tier={access.features['research.smart_money_rankings']?.requiredTier??'PRO'}/>}</Tabs.Content>
     <Tabs.Content className="sm-tab-panel" value="directory">
   <div className="sm-filter-bar">
@@ -50,6 +51,7 @@ export function SmartMoneyPage(){
      <WalletList key={`${search}:${source}:${style}:${hideAutomated}:${sort}`} search={search} source={source} style={style} hideAutomated={hideAutomated} sort={sort}/></Tabs.Content>
     <Tabs.Content className="sm-tab-panel" value="flows"><Section title={labels.flows}><p className="research-note">{research('help')}</p><WalletFlows/></Section></Tabs.Content>
     <Tabs.Content className="sm-tab-panel" value="emerging"><Section title={labels.emerging}><EmergingWallets/></Section></Tabs.Content>
+    <Tabs.Content className="sm-tab-panel" value="forensics"><InvestigationPage embedded/></Tabs.Content>
    </Tabs.Root></div>;
 }
 function ProfileEvidence({profileAt,score,style,intelligence}:{profileAt:string|null|undefined;score:number|null|undefined;style:string|null|undefined;intelligence:{closedTrades:number;requiredClosedTrades:number;observedTrades:number;windowDays:number;checkedAt:string}|null|undefined}){
@@ -59,16 +61,15 @@ function ProfileEvidence({profileAt,score,style,intelligence}:{profileAt:string|
  return <span className="sm-evidence sm-waiting"><b>{t('enhance.awaitingProfile')}</b><small>{t('enhance.profileRequirement')}</small></span>;
 }
 function WalletList({search,source,style,hideAutomated,sort}:{search:string;source:string;style:string;hideAutomated:boolean;sort:Sort}){
- const id=useLocale()==='id',t=useTranslations('workspace'),f=useFormat(),paging=usePagination(),[history,setHistory]=useState(false);
+ const id=useLocale()==='id',t=useTranslations('workspace'),f=useFormat(),paging=usePagination();
  const query=useResearchQuery(pagePath('smart-money/wallets',{sort,...(search?{q:search}:{}),...(source?{source}:{}),...(style?{style}:{}),...(hideAutomated?{excludeAutomated:'true'}:{})},paging.cursor),SmartWalletsSchema,true,60000);
   const items=query.data?.items??[];
  const summary=query.data?.summary;
  return <><div className="market-results-bar"><p>{t('enhance.walletCoverage')}</p><button className="research-control" disabled={query.isFetching} onClick={()=>void query.refetch()}>{t('refresh')}</button></div>
  {query.isError?<ResourceError error={query.error} retry={()=>void query.refetch()}/>:query.isPending?<Loading/>:!items.length?<Empty body={t('enhance.noWallets')}/>:<>
  <Metrics items={[{label:t('enhance.walletsLoaded'),value:summary?.total??items.length},{label:t('enhance.withActivity'),value:items.filter(w=>(w.observedTrades??0)>0).length},{label:t('enhance.withProfile'),value:summary?.withProfile??items.filter(w=>w.profileAt).length},{label:t('enhance.awaitingProfile'),value:summary?.awaitingProfile??items.filter(w=>!w.profileAt).length}]}/>
-    <DataTable caption={t('smartMoney')} headers={[t('smWallet'),t('trench.source'),t('enhance.storedTrades'),t('enhance.lastActivity'),t('smProfileEvidence')]} rows={items.map(w=>({key:w.address,cells:[<span key="wallet"><WalletName address={w.address} label={w.label}/>{w.intelligence?.automation?.automated&&<span className="sm-chip sm-chip-quiet">{id?'Bot':'Automated'}</span>}<small>{short(w.address)}</small>{validAddress(w.address)?<a href={`https://solscan.io/account/${encodeURIComponent(w.address)}`} target="_blank" rel="noopener noreferrer">Solscan ↗</a>:<small>{t('enhance.invalidAddress')}</small>}</span>,w.source?t(`enhance.sources.${w.source}`):t('unknown'),f.number(w.observedTrades,0),f.date(w.lastTradeAt),<div key="evidence"><QualificationBadge value={w.qualification}/><ProfileEvidence profileAt={w.profileAt} score={w.score} style={w.style} intelligence={w.intelligence}/></div>]}))}/>
-   <p className="research-note">{t('enhance.profileRequirement')}</p><p className="research-note">{t('enhance.walletEvidence')}</p><button className="research-control" aria-expanded={history} onClick={()=>setHistory(!history)}>{t('trench.historicalModels')}</button>
-  {history&&<><p className="research-notice">{t('trench.walletEvidence')}</p><DataTable caption={t('trench.historicalModels')} headers={[t('smWallet'),t('score'),t('smStyle'),t('smWinRate'),t('smPnl'),t('smTrades'),t('smAvgRoi')]} rows={items.map(w=>({key:w.address,cells:[<WalletName key="wallet" address={w.address} label={w.label}/>,f.number(w.score),w.style??t('unknown'),f.percent(w.winRate),f.number(w.pnl30dSol,2),f.number(w.closedTrades,0),f.percent(w.avgRoi)]}))}/></>}
+    <DataTable caption={t('smartMoney')} headers={[t('smWallet'),t('trench.source'),t('enhance.storedTrades'),t('enhance.lastActivity'),t('smProfileEvidence'),t('smWinRate'),t('smPnl'),t('smTrades')]} rows={items.map(w=>({key:w.address,cells:[<span key="wallet"><WalletName address={w.address} label={w.label}/>{w.intelligence?.automation?.automated&&<span className="sm-chip sm-chip-quiet">{id?'Bot':'Automated'}</span>}<small>{short(w.address)}</small>{validAddress(w.address)?<a href={`https://solscan.io/account/${encodeURIComponent(w.address)}`} target="_blank" rel="noopener noreferrer">Solscan ↗</a>:<small>{t('enhance.invalidAddress')}</small>}</span>,w.source?t(`enhance.sources.${w.source}`):t('unknown'),f.number(w.observedTrades,0),f.date(w.lastTradeAt),<div key="evidence"><QualificationBadge value={w.qualification}/><ProfileEvidence profileAt={w.profileAt} score={w.score} style={w.style} intelligence={w.intelligence}/></div>,f.percent(w.winRate),f.number(w.pnl30dSol,2),f.number(w.closedTrades,0)]}))}/>
+   <p className="research-note">{t('trench.walletEvidence')}</p>
   </>}<Pager page={paging.page} previous={paging.previous} next={()=>paging.next(query.data?.nextCursor??null)} canNext={!query.isFetching&&!query.isError&&!!query.data?.nextCursor}/></>;
 }
 function EquityCurve({points}:{points:{at:string;cumulativePnlSol:number}[]}){

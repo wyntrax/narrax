@@ -19,7 +19,7 @@ const fixture={
 };
 
 vi.mock('@/i18n/navigation',()=>({Link:({href,children,className}:{href:string;children:ReactNode;className?:string})=><a href={href} className={className}>{children}</a>}));
-vi.mock('./session',()=>({useResearchQuery:()=>({data:fixture,isPending:false,isError:false,isFetching:false,refetch:vi.fn()})}));
+vi.mock('./session',()=>({hasFeature:()=>false,useResearch:()=>({access:{features:{}}}),useResearchQuery:()=>({data:fixture,isPending:false,isError:false,isFetching:false,refetch:vi.fn()})}));
 afterEach(()=>cleanup());
 
 it('renders overview KPIs, structured market brief, ranked narratives, rotation, and opportunity details',()=>{

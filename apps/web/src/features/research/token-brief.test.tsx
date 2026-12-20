@@ -56,7 +56,6 @@ it('explains when the provider omits the 1h change despite a fresh snapshot',()=
 });
 it('explains missing consensus when no recent tracked-wallet reading exists',()=>{
  view(<TokenPage mint={mint}/>);
- fireEvent.click(screen.getByText(messages.trench.historicalModels));
  expect(screen.getByText(messages.consensusUnavailable)).toBeVisible();
 });
 it('preserves measured zero, but never divides by zero or substitutes missing evidence',()=>{

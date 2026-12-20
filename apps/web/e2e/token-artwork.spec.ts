@@ -23,8 +23,8 @@ const data:Record<string,unknown>={
  '/v1/alerts':{...pageOf(tokens.map((token,i)=>({id:`n${i}`,alertId:`a${i}`,token,readAt:null,createdAt:at,kind:'EARLY_RADAR_HOLDER',priority:'WATCH',title:'Recorded research alert',body:'Unchanged stored alert text',refType:'TOKEN',refId:`token${i}`}))),unreadCount:3},
 };
 
-const screens=[
- {name:'overview',path:'/app',reveal:'Inspect historical scores and analysis',single:true},
+const screens:{name:string;path:string;reveal?:string;tab?:string;single?:boolean}[]=[
+ {name:'overview',path:'/app',single:true},
  {name:'narrative',path:'/app/narratives/robotics'},
  {name:'opportunities',path:'/app/opportunities'},
  {name:'portfolio',path:'/app/portfolio'},

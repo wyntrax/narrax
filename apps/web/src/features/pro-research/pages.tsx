@@ -199,12 +199,12 @@ function ProSuiteBar({ current }: { current: 'RADAR' | 'THESIS' | 'BRIEF' }) {
   );
 }
 
-export function PersonalResearchPage({ kind }: { kind: 'RADAR' | 'THESIS' }) {
+export function PersonalResearchPage({ kind, embedded = false }: { kind: 'RADAR' | 'THESIS'; embedded?: boolean }) {
   const { access } = useResearch(), key = kind === 'RADAR' ? 'research.personal_radar' : 'research.thesis_tracker';
-  return hasFeature(access, key) ? <MonitorPage kind={kind} /> : <Locked tier={access.features[key]?.requiredTier ?? 'PRO'} />;
+  return hasFeature(access, key) ? <MonitorPage kind={kind} embedded={embedded} /> : <Locked tier={access.features[key]?.requiredTier ?? 'PRO'} />;
 }
 
-function MonitorPage({ kind }: { kind: 'RADAR' | 'THESIS' }) {
+function MonitorPage({ kind, embedded = false }: { kind: 'RADAR' | 'THESIS'; embedded?: boolean }) {
   const c = useCopy(), f = useFormat(), { send, userId } = useResearch(), client = useQueryClient();
   const blueprints = useBlueprints(kind);
   const path = `personal-research/${kind === 'RADAR' ? 'radars' : 'theses'}`;
@@ -272,12 +272,11 @@ function MonitorPage({ kind }: { kind: 'RADAR' | 'THESIS' }) {
 
   return (
     <div className="pro-workspace">
-      <ProSuiteBar current={kind} />
+      {!embedded && <ProSuiteBar current={kind} />}
 
-      <PageHeading
-        title={kind === 'RADAR' ? c.radar : c.thesis}
-        body={kind === 'RADAR' ? c.radarBody : c.thesisBody}
-        actions={
+      {embedded ? (
+        <div className="rp-toolbar">
+          <p className="research-note">{kind === 'RADAR' ? c.radarBody : c.thesisBody}</p>
           <div className="pro-actions">
             <button className="research-control pro-icon-btn" disabled={check.isPending} onClick={() => check.mutate()}>
               <RefreshCw size={14} className={check.isPending ? 'pro-spin' : undefined} aria-hidden="true" />
@@ -291,8 +290,28 @@ function MonitorPage({ kind }: { kind: 'RADAR' | 'THESIS' }) {
               <span>{kind === 'RADAR' ? c.newRadar : c.newThesis}</span>
             </button>
           </div>
-        }
-      />
+        </div>
+      ) : (
+        <PageHeading
+          title={kind === 'RADAR' ? c.radar : c.thesis}
+          body={kind === 'RADAR' ? c.radarBody : c.thesisBody}
+          actions={
+            <div className="pro-actions">
+              <button className="research-control pro-icon-btn" disabled={check.isPending} onClick={() => check.mutate()}>
+                <RefreshCw size={14} className={check.isPending ? 'pro-spin' : undefined} aria-hidden="true" />
+                <span>{check.isPending ? c.refreshing : c.refresh}</span>
+              </button>
+              <button
+                className="button button-primary pro-icon-btn"
+                onClick={() => { mutation.reset(); setPrefill(null); setEditing('new'); }}
+              >
+                <Plus size={15} aria-hidden="true" />
+                <span>{kind === 'RADAR' ? c.newRadar : c.newThesis}</span>
+              </button>
+            </div>
+          }
+        />
+      )}
 
       <div className="pro-meta-banner">
         <Clock size={14} aria-hidden="true" />
@@ -844,9 +863,9 @@ function Evidence({ mint, at, evaluation, kind }: { mint: string; at: string; ev
   );
 }
 
-export function PersonalBriefingPage() {
+export function PersonalBriefingPage({ embedded = false }: { embedded?: boolean }) {
   const { access } = useResearch();
-  return hasFeature(access, 'research.personal_briefing') ? <Briefings /> : <Locked tier={access.features['research.personal_briefing']?.requiredTier ?? 'PRO'} />;
+  return hasFeature(access, 'research.personal_briefing') ? <Briefings embedded={embedded} /> : <Locked tier={access.features['research.personal_briefing']?.requiredTier ?? 'PRO'} />;
 }
 
 function BriefTrendBoard({ briefs }: { briefs: Brief[] }) {
@@ -873,7 +892,7 @@ function BriefTrendBoard({ briefs }: { briefs: Brief[] }) {
   );
 }
 
-function Briefings() {
+function Briefings({ embedded = false }: { embedded?: boolean }) {
   const c = useCopy(), f = useFormat(), { send } = useResearch();
   const [triage, setTriage] = useState<'ALL' | 'WEAKENED' | 'TRANSITIONS' | 'RADAR' | 'UNKNOWN'>('ALL');
   const query = useResearchQuery('personal-research/briefings', PersonalBriefsSchema, true, 60_000);
@@ -897,18 +916,28 @@ function Briefings() {
 
   return (
     <div className="pro-workspace">
-      <ProSuiteBar current="BRIEF" />
+      {!embedded && <ProSuiteBar current="BRIEF" />}
 
-      <PageHeading
-        title={c.briefing}
-        body={c.briefingBody}
-        actions={
+      {embedded ? (
+        <div className="rp-toolbar">
+          <p className="research-note">{c.briefingBody}</p>
           <button className="research-control pro-icon-btn" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
             <RefreshCw size={14} className={refresh.isPending ? 'pro-spin' : undefined} aria-hidden="true" />
             <span>{refresh.isPending ? c.refreshing : c.refresh}</span>
           </button>
-        }
-      />
+        </div>
+      ) : (
+        <PageHeading
+          title={c.briefing}
+          body={c.briefingBody}
+          actions={
+            <button className="research-control pro-icon-btn" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
+              <RefreshCw size={14} className={refresh.isPending ? 'pro-spin' : undefined} aria-hidden="true" />
+              <span>{refresh.isPending ? c.refreshing : c.refresh}</span>
+            </button>
+          }
+        />
+      )}
 
       <div className="pro-meta-banner">
         <Clock size={14} aria-hidden="true" />

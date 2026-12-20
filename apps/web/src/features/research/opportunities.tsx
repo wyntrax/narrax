@@ -57,25 +57,25 @@ function severityTone(severity:string){
  return 'muted';
 }
 
-export function OpportunitiesPage(){
+export function OpportunitiesPage({embedded=false}:{embedded?:boolean}){
  const t=useTranslations('workspace');
  return <div className="rp-page opportunities-page">
-  <PageHeading title={t('opportunities')} body={t('enhance.ideasBody')} actions={<Link className="research-control" href="/app/tokens">{t('enhance.openScreener')} ↗</Link>}/>
+  {!embedded&&<PageHeading title={t('opportunities')} body={t('enhance.ideasBody')} actions={<Link className="research-control" href="/app/tokens">{t('enhance.openScreener')} ↗</Link>}/>}
   <details className="idea-guide"><summary>{t('enhance.howIdeas')}</summary><div className="idea-workflow">{['discover','evaluate','verify'].map((step,i)=><div key={step}><b>0{i+1}</b><strong>{t(`enhance.${step}`)}</strong><p>{t(`enhance.${step}Body`)}</p></div>)}</div></details>
-  <div className="rp-banner"><Info size={15} aria-hidden="true"/><p>{t('trench.historyNote')}</p></div>
+  <div className="rp-banner"><Info size={15} aria-hidden="true"/><p>{t('enhance.ideaBanner')}</p></div>
   <RecordedOpportunities/>
  </div>;
 }
 
 function RecordedOpportunities(){
- const t=useTranslations('workspace'),f=useFormat(),paging=usePagination(),[selected,setSelectedState]=useState<string>(),[sort,setSort]=useState('score'),[history,setHistory]=useState(false),[reviewCount,setReviewCount]=useState(0);
+ const t=useTranslations('workspace'),f=useFormat(),paging=usePagination(),[selected,setSelectedState]=useState<string>(),[sort,setSort]=useState('score'),[detailOpen,setDetailOpen]=useState(true),[reviewCount,setReviewCount]=useState(0);
  const setSelected=(id:string)=>{setSelectedState(id);setReviewCount(count=>count+1);};
  // This mixed endpoint also returns the user's own analyses. Do not block it using a shared-feature tier check.
  const query=useResearchQuery(pagePath('opportunities',{},paging.cursor),OpportunitiesSchema,true,30000);
  const rows=query.data?[...query.data.items].sort((a,b)=>sort==='score'?b.score-a.score:Date.parse(b.createdAt)-Date.parse(a.createdAt)):[];
  const current=rows.find(o=>o.id===selected)??rows[0];
  const detail=useRef<HTMLDivElement>(null);
- useEffect(()=>{if(!history)return;detail.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});detail.current?.focus({preventScroll:true});},[history,selected,reviewCount]);
+ useEffect(()=>{if(!detailOpen||reviewCount===0)return;detail.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});detail.current?.focus({preventScroll:true});},[detailOpen,selected,reviewCount]);
  return <>
   <div className="rp-toolbar">
    <div className="rp-toolbar-left">
@@ -147,16 +147,16 @@ function RecordedOpportunities(){
 
       <div className="idea-card-foot">
        <span className="idea-card-date rp-num">{f.date(o.createdAt)}</span>
-       <button className="research-control idea-review-btn" aria-pressed={current?.id===o.id} onClick={()=>{setSelected(o.id);setHistory(true);}}>{t('enhance.reviewIdea')} ↘</button>
+       <button className="research-control idea-review-btn" aria-pressed={current?.id===o.id} onClick={()=>{setSelected(o.id);setDetailOpen(true);}}>{t('enhance.reviewIdea')} ↘</button>
       </div>
      </article>;
     })}
    </div>
 
    <div className="idea-actions-row">
-    <button className="research-control" aria-expanded={history} onClick={()=>setHistory(!history)}>{t('trench.historicalModels')}</button>
+    <button className="research-control" aria-expanded={detailOpen} onClick={()=>setDetailOpen(!detailOpen)}>{t('trench.historicalModels')}</button>
    </div>
-   {history&&current&&<div ref={detail} tabIndex={-1} className="idea-detail" aria-label={current.token.name}><CurrentQuote mint={current.token.mint}/><OpportunityDetail key={current.id} opportunity={current}/></div>}
+   {detailOpen&&current&&<div ref={detail} tabIndex={-1} className="idea-detail" aria-label={current.token.name}><CurrentQuote mint={current.token.mint}/><OpportunityDetail key={current.id} opportunity={current}/></div>}
   </>}
   <Pager page={paging.page} previous={paging.previous} next={()=>paging.next(query.data?.nextCursor??null)} canNext={!query.isFetching&&!query.isError&&!!query.data?.nextCursor}/>
  </>;
@@ -169,7 +169,7 @@ function CurrentQuote({mint}:{mint:string}){
 }
 
 function OpportunityDetail({opportunity:o}:{opportunity:Opportunity}){
- const t=useTranslations('workspace'),f=useFormat(),[analysis,setAnalysis]=useState(false);
+ const t=useTranslations('workspace'),f=useFormat(),[analysis,setAnalysis]=useState(!!o.decision);
  return <>
   <Section title={<TokenIdentity {...o.token} compact/>} action={<Link href={`/app/tokens/${encodeURIComponent(o.token.mint)}`}>{t('openToken')} ↗</Link>}>
    <p className="idea-narrative-line">{o.narrative?<><Link href={`/app/narratives/${encodeURIComponent(o.narrative.slug)}`}>{o.narrative.name}</Link><span className="rp-pill rp-pill-muted">{t(`stages.${o.narrative.stage}`)}</span></>:t('noLinkedNarrative')}</p>

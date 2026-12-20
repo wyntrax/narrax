@@ -118,6 +118,50 @@
 .tokens-source-cell small{display:inline-flex;align-items:center;gap:5px;margin:0!important}
 .tokens-history-toggle{justify-self:start}
 
+/* Shared workspace tabs for folded PRO features */
+.ws-tabs{min-width:0}
+.ws-tab-list{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--bd);padding:4px 0;margin:0 0 18px}
+.ws-tab{flex:none;display:inline-flex;align-items:center;gap:7px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--tx2);padding:10px 14px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+.ws-tab[data-state=active]{color:var(--tx);border-bottom-color:currentColor;background:var(--s2)}
+.ws-tab:focus-visible,.ws-tab-panel:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+.ws-tab-panel{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+.ws-tab-chip{display:inline-flex;align-items:center;padding:2px 6px;border:1px solid var(--bd);border-radius:99px;font:500 10px/1.2 var(--font-workspace-mono),monospace;color:var(--tx2)}
+
+/* Global toolbar: Cmd+K trigger, alerts bell, persistent AI drawer */
+.ws-cmd-trigger{flex:1 1 220px;max-width:420px;justify-content:flex-start!important;gap:10px;color:var(--tx2)!important;background:var(--bg)!important;margin-right:auto;min-width:0}
+.ws-cmd-placeholder{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.ws-cmd-kbd{margin-left:auto;padding:2px 6px;border:1px solid var(--bd);border-radius:6px;font:500 10px/1.2 var(--font-workspace-mono),monospace;color:var(--tx2)}
+.ws-toolbar-actions{display:flex;align-items:center;gap:8px;flex:none}
+.ws-icon-tool{position:relative;padding:0!important;width:36px;min-width:36px;min-height:36px!important}
+.ws-toolbar-badge{position:absolute;top:-5px;right:-5px;min-width:18px!important;height:18px!important;font-size:9px!important;margin:0!important}
+.ws-ai-trigger{gap:7px}
+.ws-ai-trigger[aria-pressed=true]{background:var(--tx)!important;color:var(--bg)!important}
+.ws-cmd-dialog{max-width:520px;width:calc(100vw - 32px);padding:0!important;overflow:hidden}
+.ws-cmd-form{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--bd)}
+.ws-cmd-form input{flex:1;min-width:0;border:0;background:transparent;color:var(--tx);font:inherit;font-size:14px;outline:none}
+.ws-cmd-close{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid var(--bd);border-radius:50%;background:transparent;color:var(--tx2);cursor:pointer}
+.ws-cmd-list{list-style:none;margin:0;padding:8px;max-height:360px;overflow:auto;display:grid;gap:2px}
+.ws-cmd-list button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:0;border-radius:10px;background:transparent;color:var(--tx);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.ws-cmd-list button:hover,.ws-cmd-list button:focus-visible{background:var(--s2);outline:none}
+.ws-cmd-lock{margin-left:auto;color:var(--tx2)}
+.ws-cmd-empty{padding:18px;text-align:center;color:var(--tx2);font-size:13px}
+.ws-ai-drawer{display:flex;flex-direction:column;gap:12px;padding:16px!important;width:360px;max-width:100vw}
+.research-shell:not(.context-collapsed){grid-template-columns:240px minmax(0,1fr) 360px}
+.research-shell.sidebar-collapsed:not(.context-collapsed){grid-template-columns:64px minmax(0,1fr) 360px}
+.ws-ai-hidden{display:none!important}
+.ws-ai-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--bd)}
+.ws-ai-drawer-head h2{display:inline-flex;align-items:center;gap:8px;margin:0!important;font-size:15px!important}
+.ws-ai-drawer-head-actions{display:flex;align-items:center;gap:8px}
+.ws-ai-expand{font-size:11px;color:var(--tx2);text-decoration:none;white-space:nowrap}
+.ws-ai-expand:hover{color:var(--tx);text-decoration:underline}
+.agent-embedded{display:flex;flex-direction:column;gap:10px;min-height:0;flex:1}
+.agent-embedded .agent-welcome{padding:12px!important}
+.agent-embedded .agent-starters{grid-template-columns:1fr!important}
+.agent-embedded .chat-log{flex:1;overflow:auto}
+.agent-drawer-toolbar{display:flex;justify-content:flex-end}
+@media(max-width:1200px){.ws-ai-drawer:not(.ws-ai-hidden){display:flex!important;position:fixed;top:0;right:0;bottom:0;z-index:40;width:min(380px,100vw);border-left:1px solid var(--bd);box-shadow:-12px 0 36px rgba(0,0,0,.35)}}
+@media(max-width:600px){.ws-cmd-kbd,.ws-ai-label{display:none}.ws-cmd-trigger{max-width:none}.research-bottom-nav a{min-width:0!important;flex:1}}
+
 @media(max-width:1024px){
  .radar-page .radar-composition{grid-template-columns:1fr}
  .tokens-controls-grid{grid-template-columns:1fr}

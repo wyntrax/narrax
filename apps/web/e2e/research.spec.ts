@@ -23,14 +23,14 @@ test('linked research journey and structured analysis use authenticated read-onl
  await page.getByRole('link',{name:/Open narrative/}).click();await expect(page.getByRole('heading',{name:'Lifecycle',exact:true})).toBeVisible();
   await page.locator('main').getByRole('link',{name:/ROBOT/}).click();await expect(page.getByRole('heading',{name:'ROBOT / Robotics sample'})).toBeVisible();await expect(page.getByText(/Lines connect recorded observations/)).toBeVisible();
   await expect(page.getByRole('slider',{name:'Inspect a price observation'})).toBeVisible();await expect(page.getByRole('heading',{name:'Token events',exact:true})).toBeVisible();await expect(page.getByText('Risk assessment recorded')).toBeVisible();
-  await page.locator('.research-sidebar').getByRole('link',{name:'Opportunities',exact:true}).click();await page.getByRole('button',{name:'Inspect historical scores and analysis'}).click();await expect(page.locator('.score-breakdown')).toContainText('Liquidity');await expect(page.locator('.score-breakdown')).not.toContainText('USD');await page.getByRole('button',{name:'Inspect analysis'}).click();await expect(page.getByText('Wait for more evidence.')).toBeVisible();await expect(page.getByText('Recorded activity increased.')).toBeVisible();await expect(page.getByText('Price impact is uncertain.',{exact:false})).toBeVisible();
+  await page.locator('.research-sidebar').getByRole('link',{name:'Tokens',exact:true}).click();await page.getByRole('tab',{name:'Opportunities',exact:true}).click();await expect(page.locator('.score-breakdown')).toContainText('Liquidity');await expect(page.locator('.score-breakdown')).not.toContainText('USD');await expect(page.getByText('Wait for more evidence.')).toBeVisible();await expect(page.getByText('Recorded activity increased.')).toBeVisible();await expect(page.getByText('Price impact is uncertain.',{exact:false})).toBeVisible();
  expect(requests).toContain('/v1/opportunities/o1/analysis');await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.getByRole('heading',{name:'Sign in to your workspace'})).toBeVisible();await expect(page.getByText('Wait for more evidence.')).toHaveCount(0);
 });
 test('NONE cannot mount shared research but retains own account settings',async({page})=>{
  const requests=await researchApi(page,path=>path==='/v1/me/entitlements'?{body:linked}:path==='/v1/overview'?{body:{...overview,bar:null,locked:{overview:true,narratives:true,rotation:true,opportunities:true},strip:{topNarratives:[],hottestOpportunity:null},rotation:null,brief:{generated:'rules',points:[]}}}:undefined);
   await enterWorkspace(page);await expect(page.getByRole('heading',{name:'Research access required'})).toBeVisible();await expect(page.getByText('Your open positions',{exact:true})).toHaveCount(0);
   await page.locator('.research-sidebar').getByRole('link',{name:'Radar · Research access required',exact:true}).click();await expect(page.getByRole('heading',{name:'Research access required'})).toBeVisible();
-  await page.locator('.research-sidebar').getByRole('link',{name:'Opportunities · Research access required',exact:true}).click();await expect(page.getByRole('heading',{name:'Research access required'})).toBeVisible();await expect(page.getByText('Wait for more evidence.')).toHaveCount(0);
+  await page.locator('.research-sidebar').getByRole('link',{name:'Tokens · Research access required',exact:true}).click();await expect(page.getByRole('heading',{name:'Research access required'})).toBeVisible();await expect(page.getByText('Wait for more evidence.')).toHaveCount(0);
   await page.locator('.research-sidebar').getByRole('link',{name:'Settings',exact:true}).click();await expect(page.locator('#st-name')).toBeVisible();
   expect(requests.some(path=>/^\/v1\/(overview|narratives|opportunities)(?:[/?]|$)/.test(path))).toBe(false);expect(requests).toContain('/v1/settings');
 });
@@ -48,9 +48,9 @@ for(const locale of ['en','id'])test(`unlinked opportunities preserve overview a
  await researchApi(page,path=>path==='/v1/overview'?{body:{...overview,strip:{...overview.strip,hottestOpportunity:unlinked}}}:path==='/v1/opportunities'?{body:{items:[unlinked],nextCursor:null}}:undefined);
  await page.goto(locale==='id'?'/id/app':'/app');await page.getByRole('button',{name:locale==='id'?'Lanjutkan':'Continue',exact:true}).click();
  const label=locale==='id'?'Belum terhubung ke narasi':'No linked narrative';
-  await page.locator('.research-history summary').click();await expect(page.locator('.opportunity-highlight')).toContainText(label);await expect(page.locator('.intelligence-bar')).toContainText('82');await expect(page.locator('.intelligence-bar')).not.toContainText('Unknown');
+  await expect(page.locator('.opportunity-highlight')).toContainText(label);await expect(page.locator('.intelligence-bar')).toContainText('82');await expect(page.locator('.intelligence-bar')).not.toContainText('Unknown');
  await page.locator('main').getByRole('link',{name:locale==='id'?/Peluang/:/Opportunities/}).click();
-   await page.getByRole('button',{name:locale==='id'?'Periksa skor dan analisis historis':'Inspect historical scores and analysis'}).click();await expect(page.locator('.idea-card')).toContainText(label);await expect(page.locator('.score-breakdown')).toBeVisible();
+   await expect(page.locator('.idea-card')).toContainText(label);await expect(page.locator('.score-breakdown')).toBeVisible();
  await expect(page.locator('main a[href*="/narratives/"]')).toHaveCount(0);await expect(page.locator('main [role="alert"]')).toHaveCount(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa']).analyze()).violations).toEqual([]);expect(errors).toEqual([]);
@@ -90,6 +90,6 @@ test('refreshing downgraded access clears restricted research',async({page})=>{
 test('loading, missing records, and missing analysis are explicit states',async({page})=>{
  let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});await researchApi(page,path=>path==='/v1/opportunities/o1/analysis'?{status:404,body:{error:'NOT_FOUND'}}:path==='/v1/narratives/missing'?{status:404,body:{error:'NOT_FOUND'}}:undefined);
  await page.route('**/v1/opportunities?*',async route=>{if(route.request().method()==='OPTIONS')return route.fallback();await gate;await route.fallback();});
-    await enterWorkspace(page,'/app/opportunities');await expect(page.getByText('Loading research…')).toBeVisible();release();await page.getByRole('button',{name:'Inspect historical scores and analysis'}).click();await page.getByRole('button',{name:'Inspect analysis'}).click();await expect(page.getByText(messages.enhance.analysisCoverage,{exact:true})).toBeVisible();await expect(page.getByText('Wait for more evidence.')).toHaveCount(0);
+    await enterWorkspace(page,'/app/opportunities');await expect(page.getByText('Loading research…')).toBeVisible();release();await expect(page.getByText(messages.enhance.analysisCoverage,{exact:true})).toBeVisible();await expect(page.getByText('Wait for more evidence.')).toHaveCount(0);
  await page.goto('/app/narratives/missing');await page.getByRole('button',{name:'Continue',exact:true}).click();await expect(page.getByRole('heading',{name:'This research record was not found'})).toBeVisible();
 });

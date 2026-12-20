@@ -38,6 +38,7 @@ import { registerIntegrationRoutes } from './integrations';
 import { registerHeliusRoutes } from './helius';
 import type { HeliusRuntime } from '@narra/worker-pipeline';
 import { registerSmartMoneyInvestigationRoutes } from './smartMoneyInvestigation';
+import { registerWalletResearchRoutes } from './walletResearch';
 
 const EvaluateBody = z.object({
   /** Raw model output. Untrusted until it passes the schema. */
@@ -105,4 +106,3 @@ export async function buildApp(opts: { manualSwaps?:ManualSwapEngine; requestTra
 
   return app;
 }
-import { registerWalletResearchRoutes } from './walletResearch';
