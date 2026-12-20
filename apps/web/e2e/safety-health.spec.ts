@@ -28,6 +28,7 @@ for(const width of [1440,390])for(const screen of ['opportunities','token','heal
   await expect(panel.locator('[data-state="UNKNOWN"]')).toHaveText('Unknown');await expect(panel.getByText(/does not test CDN availability/)).toBeVisible();
  }else{
   if(screen==='opportunities'){
+   await page.getByRole('button',{name:'Expand',exact:true}).nth(1).click();
    await expect(page.getByText('Its latest radar call has no safety snapshot')).toBeVisible();
    await page.getByRole('button',{name:'Review this idea'}).first().click();
   }
