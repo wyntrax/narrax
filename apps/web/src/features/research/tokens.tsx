@@ -65,7 +65,7 @@ function TokenResults({search}:{search:string}){
   return <>{query.data.items.length?<DataTable rowHref={mint=>`/app/tokens/${encodeURIComponent(mint)}`} caption={t('tokens')} headers={[t('token'),t('price'),t('marketCap'),t('liquidity')]} rows={query.data.items.map(token=>({key:token.mint,cells:[<Link key="token" href={`/app/tokens/${encodeURIComponent(token.mint)}`}><TokenIdentity symbol={token.symbol} name={token.name} imageUrl={token.imageUrl}/></Link>,f.usd(token.priceUsd),f.usd(token.marketCapUsd),f.usd(token.liquidityUsd)]}))}/>:<Empty/>}<Pager page={paging.page} previous={paging.previous} next={()=>paging.next(query.data.nextCursor)} canNext={!!query.data.nextCursor}/></>;
 }
 export function TokenPage({mint}:{mint:string}){
- const locale=useLocale()==='id'?'id':'en',trade=tradeCopy[locale],inv=investigationCopy[locale];
+ const locale=useLocale()==='id'?'id':'en',isId=locale==='id',trade=tradeCopy[locale],inv=investigationCopy[locale];
  const t=useTranslations('workspace'),f=useFormat(),{access}=useResearch(),allowed=hasFeature(access,'research.tokens'),investigationAllowed=hasFeature(access,'research.smart_money_investigation');
    const valid=isSolanaAddress(mint),query=useResearchQuery(`tokens/${encodeURIComponent(mint)}`,TokenSchema,allowed&&valid,60000),marketState=useTokenMarketState(query.data);
   if(!allowed)return <Locked tier={access.features['research.tokens']?.requiredTier}/>;
@@ -92,6 +92,11 @@ export function TokenPage({mint}:{mint:string}){
   <div className="market-links"><a className="research-control" href={`https://dexscreener.com/solana/${encodeURIComponent(token.observation?.pairAddress??token.mint)}`} target="_blank" rel="noopener noreferrer">DEX Screener ↗</a><a className="research-control" href={`https://solscan.io/token/${encodeURIComponent(token.mint)}`} target="_blank" rel="noopener noreferrer">Solscan ↗</a></div>
     <TokenBrief token={token} state={marketState}/>
      <LatestObservedEvidence value={token.latestEvidence}/>
+     {token.cloneShield&&token.cloneShield.status!=='NO_RIVALS'&&<div className={`clone-shield clone-shield-${token.cloneShield.status==='POTENTIAL_CLONE'?'warn':'ok'}`} role={token.cloneShield.status==='POTENTIAL_CLONE'?'alert':'status'}>
+      <strong>{token.cloneShield.status==='POTENTIAL_CLONE'?(isId?'Peringatan potensi klon / copycat':'Potential clone / copycat warning'):(isId?`Pool kanonik terverifikasi (${token.cloneShield.competingCount+1} pool $${token.symbol})`:`Canonical pool verified (${token.cloneShield.competingCount+1} $${token.symbol} pools)`)}</strong>
+      {token.cloneShield.reason&&<p>{token.cloneShield.reason}</p>}
+      {token.cloneShield.canonical&&<Link className="research-control" href={`/app/tokens/${encodeURIComponent(token.cloneShield.canonical.mint)}`}>{isId?'Buka pool utama':'Open canonical token'} ({token.cloneShield.canonical.symbol}) ↗</Link>}
+     </div>}
      <SafetyEvidence value={token.radarSafety}/>
    <Section title={t('enhance.issuerHolding')}>{token.developerHolding?<><Facts items={[{label:t('devHolding'),value:`${f.number(token.developerHolding.holdingPct,4)}%`},{label:t('smWallet'),value:<a href={`https://solscan.io/account/${encodeURIComponent(token.developerHolding.wallet)}`} target="_blank" rel="noopener noreferrer"><code>{token.developerHolding.wallet}</code> ↗</a>}]}/><p className="research-note">{t('enhance.issuerEvidence')}</p><Stamp at={token.developerHolding.at}/><a href={`https://solscan.io/tx/${encodeURIComponent(token.developerHolding.signature)}`} target="_blank" rel="noopener noreferrer">{t('enhance.transaction')} ↗</a></>:<p className="research-note">{t('enhance.issuerUnknown')}</p>}</Section>
    {token.smartMoneyActivity&&<Section title={t('smartMoney')}>

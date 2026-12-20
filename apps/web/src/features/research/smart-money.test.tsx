@@ -118,3 +118,9 @@ it('renders real recorded-profile values on the detail page and keeps a missing 
  expect(within(section).getByText('Unknown')).toBeVisible();
  expect(screen.queryByText(/closed trades from/)).toBeNull();
 });
+it('renders the Instant lookup tab and locks it when research.wallet_detail is denied',async()=>{
+ fixture.rankingsAllowed=false;
+ view(<SmartMoneyPage/>);
+ await userEvent.click(screen.getByRole('tab',{name:'Instant lookup'}));
+ expect(screen.getByText(messages.locked)).toBeVisible();
+});

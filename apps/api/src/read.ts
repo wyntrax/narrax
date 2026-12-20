@@ -8,6 +8,7 @@ import { IdCursor, Limit, decodeCursor, encodeCursor, likeEscape } from './pagin
 import { ScreenerQuery, isScreenerRequest, runScreener } from './screener';
 import { canReadFeature, featureDecision, requireFeature } from './entitlements/access';
 import {marketEvidence,marketTokenImage,marketTokenImages,observation} from './marketEvidence';
+import {evaluateCloneShield} from './cloneShield';
 import { tokenHistory } from './tokenHistory';
 import { walletScorePage } from './walletScorePage';
 import {radarSafetyViews} from './radarSafetyView';
@@ -346,13 +347,41 @@ export function registerReadRoutes(app: FastifyInstance, deps: Pick<AccountDeps,
         wallets: wallets.slice(0, 10),
       };
     }
+    const targetObs=observation(evidence.get(t.id),m?.id,at);
+    let cloneShield = null;
+    if (typeof db.token?.findMany === 'function') {
+      const rivalTokens = await db.token.findMany({
+        where: { blacklisted: false, mint: { not: t.mint }, symbol: { equals: t.symbol, mode: 'insensitive' } },
+        take: 20,
+        select: { id: true, mint: true, symbol: true, name: true, metrics: { orderBy: { at: 'desc' }, take: 1, select: { id: true, liquidityUsd: true } } },
+      });
+      if (rivalTokens.length) {
+        const rivalEvidence = await marketEvidence(db, rivalTokens.map((r) => r.id));
+        cloneShield = evaluateCloneShield(
+          { mint: t.mint, symbol: t.symbol, name: t.name, liquidityUsd: n(m?.liquidityUsd) ?? 0, pairCreatedAt: targetObs?.pairCreatedAt ?? null, dexId: targetObs?.dexId ?? null },
+          rivalTokens.map((r) => {
+            const rm = r.metrics[0];
+            const ro = observation(rivalEvidence.get(r.id), rm?.id, at);
+            return { mint: r.mint, symbol: r.symbol, name: r.name, liquidityUsd: n(rm?.liquidityUsd) ?? 0, pairCreatedAt: ro?.pairCreatedAt ?? null, dexId: ro?.dexId ?? null };
+          }),
+          at,
+        );
+      } else {
+        cloneShield = evaluateCloneShield(
+          { mint: t.mint, symbol: t.symbol, name: t.name, liquidityUsd: n(m?.liquidityUsd) ?? 0, pairCreatedAt: targetObs?.pairCreatedAt ?? null, dexId: targetObs?.dexId ?? null },
+          [],
+          at,
+        );
+      }
+    }
     return {
       mint: t.mint, symbol: t.symbol, name: t.name, blacklisted: t.blacklisted, createdOnChainAt: t.createdOnChainAt,
       marketStatus,lastMarketAt:latestMetricAt?.toISOString()??null,
       imageUrl: images.get(t.id) ?? null,
       radarSafety:safety.get(t.id),
       latestEvidence:latestEvidence.get(t.id),
-      observation:observation(evidence.get(t.id),m?.id,at),
+      observation:targetObs,
+      cloneShield,
       developerHolding:developerHolding?.value??null,
       smartMoneyActivity,
       metrics: m ? { priceUsd: n(m.priceUsd), marketCapUsd: n(m.marketCapUsd), liquidityUsd: n(m.liquidityUsd), volume24hUsd: n(m.volume24hUsd), at: m.at } : null,

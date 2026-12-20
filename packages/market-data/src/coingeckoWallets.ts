@@ -220,12 +220,62 @@ export interface WalletTransfersPage {
   nextCursor: string | null;
 }
 
+export interface TrendingPoolSummary {
+  poolAddress: string;
+  baseTokenAddress: string;
+  baseSymbol: string;
+  pairName: string;
+  dexName: string;
+  liquidityUsd: number;
+}
+
+export interface PoolRecentTrade {
+  walletAddress: string;
+  kind: 'buy' | 'sell';
+  volumeUsd: number;
+  timestamp: string;
+  txHash: string;
+}
+
+const TrendingPoolSchema = z.object({
+  id: z.string().optional(),
+  attributes: z.object({
+    address: z.string().optional(),
+    name: z.string().nullish(),
+    reserve_in_usd: NumLike.nullish(),
+  }),
+  relationships: z.object({
+    base_token: z.object({ data: z.object({ id: z.string().optional() }).nullish() }).nullish(),
+    dex: z.object({ data: z.object({ id: z.string().optional() }).nullish() }).nullish(),
+  }).nullish(),
+});
+
+const PoolTradeSchema = z.object({
+  attributes: z.object({
+    tx_from_address: z.string().nullish(),
+    kind: z.enum(['buy', 'sell']).or(z.string()).nullish(),
+    volume_in_usd: NumLike.nullish(),
+    block_timestamp: z.string().nullish(),
+    tx_hash: z.string().nullish(),
+  }),
+});
+
+const BASE58_WALLET = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+function extractSolanaAddress(id?: string): string {
+  if (!id) return '';
+  const parts = id.split('_');
+  return parts.length > 1 ? parts.slice(1).join('_') : id;
+}
+
 export interface WalletOnchainSource {
   readonly name: string;
   getWalletBalances(address: string): Promise<WalletBalancesSnapshot | null>;
   getWalletPnl(address: string): Promise<WalletPnlSnapshot | null>;
   getWalletTrades(address: string, cursor?: string): Promise<WalletTradesPage>;
   getWalletTransfers(address: string, cursor?: string): Promise<WalletTransfersPage>;
+  getTrendingPools?(limit?: number): Promise<TrendingPoolSummary[]>;
+  getPoolRecentTrades?(poolAddress: string, minVolumeUsd?: number): Promise<PoolRecentTrade[]>;
 }
 
 export interface CoinGeckoWalletOptions extends HttpOptions {
@@ -419,5 +469,68 @@ export class CoinGeckoWalletSource implements WalletOnchainSource {
       });
     }
     return { transfers, nextCursor: parsed.data.meta?.next_cursor ?? null };
+  }
+
+  async getTrendingPools(limit = 3): Promise<TrendingPoolSummary[]> {
+    const url = `${this.baseUrl}/networks/solana/trending_pools?page=1`;
+    const { status, body } = await getJson(url, this.http);
+    if (status === 404) return [];
+    const parsed = ListEnvelope.safeParse(body);
+    if (!parsed.success) throw new MarketDataError('shape', 'trending pools had an unexpected shape');
+    const pools: TrendingPoolSummary[] = [];
+    for (const raw of parsed.data.data) {
+      const item = TrendingPoolSchema.safeParse(raw);
+      if (!item.success) continue;
+      const attrs = item.data.attributes;
+      const poolAddress = attrs.address || extractSolanaAddress(item.data.id);
+      const liquidityUsd = toNumber(attrs.reserve_in_usd) ?? 0;
+      if (!poolAddress || liquidityUsd < 25_000) continue;
+      const pairName = attrs.name ?? 'UNKNOWN / SOL';
+      const baseSymbol = pairName.split('/')[0]?.trim() || 'TOKEN';
+      const dexRaw = item.data.relationships?.dex?.data?.id ?? 'solana-dex';
+      const dexName = dexRaw.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      pools.push({
+        poolAddress,
+        baseTokenAddress: extractSolanaAddress(item.data.relationships?.base_token?.data?.id),
+        baseSymbol,
+        pairName,
+        dexName,
+        liquidityUsd,
+      });
+      if (pools.length >= Math.max(1, limit)) break;
+    }
+    return pools;
+  }
+
+  async getPoolRecentTrades(poolAddress: string, minVolumeUsd = 500): Promise<PoolRecentTrade[]> {
+    const min = Math.max(0, Math.round(minVolumeUsd));
+    const url = `${this.baseUrl}/networks/solana/pools/${encodeURIComponent(poolAddress)}/trades?trade_volume_in_usd_greater_than=${min}`;
+    const { status, body } = await getJson(url, this.http);
+    if (status === 404) return [];
+    const parsed = ListEnvelope.safeParse(body);
+    if (!parsed.success) throw new MarketDataError('shape', 'pool trades had an unexpected shape');
+    const byWallet = new Map<string, PoolRecentTrade>();
+    for (const raw of parsed.data.data) {
+      const item = PoolTradeSchema.safeParse(raw);
+      if (!item.success) continue;
+      const a = item.data.attributes;
+      const walletAddress = a.tx_from_address?.trim() ?? '';
+      if (!BASE58_WALLET.test(walletAddress)) continue;
+      const volumeUsd = toNumber(a.volume_in_usd) ?? 0;
+      if (!Number.isFinite(volumeUsd) || volumeUsd <= 0) continue;
+      const prev = byWallet.get(walletAddress);
+      if (prev && prev.volumeUsd >= volumeUsd) continue;
+      const ts = a.block_timestamp && Number.isFinite(Date.parse(a.block_timestamp))
+        ? new Date(a.block_timestamp).toISOString()
+        : new Date().toISOString();
+      byWallet.set(walletAddress, {
+        walletAddress,
+        kind: a.kind === 'sell' ? 'sell' : 'buy',
+        volumeUsd: Math.round(volumeUsd * 100) / 100,
+        timestamp: ts,
+        txHash: a.tx_hash ?? '',
+      });
+    }
+    return [...byWallet.values()].sort((a, b) => b.volumeUsd - a.volumeUsd).slice(0, 5);
   }
 }

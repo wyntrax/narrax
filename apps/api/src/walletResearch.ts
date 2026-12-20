@@ -3,13 +3,15 @@ import type { FastifyInstance } from 'fastify';
 import { makeAuthenticate, type AccountDeps } from './account';
 import { makeRequireAdmin } from './admin';
 import { WALLET_FLOW_LIMITS, walletQualifications } from '@narra/worker-pipeline';
-import { InvestigationDiscovery, TOKEN_DISCOVERY_KEY_PREFIX, sanitizeUntrusted } from '@narra/shared';
+import type { WalletOnchainSource } from '@narra/market-data';
+import { InvestigationDiscovery, TOKEN_DISCOVERY_KEY_PREFIX, isSolanaAddress, sanitizeUntrusted } from '@narra/shared';
 import { RESEARCH_QUALIFICATION } from '@narra/smart-money';
 import { marketTokenImages } from './marketEvidence';
 import { walletRanking } from './walletRanking';
 import { WalletEntryBand } from '@narra/shared';
+import { buildInstantWalletProfile, getCachedWalletProfile, setCachedWalletProfile } from './walletLookup';
 
-export function registerWalletResearchRoutes(app: FastifyInstance, deps: Pick<AccountDeps, 'db' | 'verifier' | 'now'>) {
+export function registerWalletResearchRoutes(app: FastifyInstance, deps: Pick<AccountDeps, 'db' | 'verifier' | 'now'> & { walletLookupSource?: () => Promise<WalletOnchainSource | null> }) {
   const { db } = deps, clock = deps.now ?? (() => new Date());
   const opts = { preHandler: makeAuthenticate(deps), config: { rateLimit: { max: 60, timeWindow: '1 minute' } } };
   const admin = { ...opts, preHandler: makeRequireAdmin(deps) };
@@ -95,11 +97,81 @@ export function registerWalletResearchRoutes(app: FastifyInstance, deps: Pick<Ac
   app.get('/v1/smart-money/emerging', opts, async (req,reply) => {
     const q=paging.safeParse(req.query);
     if(!q.success)return reply.code(400).send({error:'INVALID_INPUT'});
-    const row = await db.systemSetting.findUnique({ where: { key: 'wallet.discovery.emerging' } });
+    const now = clock();
+    const [row, whaleRow] = await Promise.all([
+      db.systemSetting.findUnique({ where: { key: 'wallet.discovery.emerging' } }),
+      typeof db.systemSetting?.findUnique === 'function'
+        ? db.systemSetting.findUnique({ where: { key: 'wallet.discovery.trendingWhales' } })
+        : Promise.resolve(null),
+    ]);
     const schema = z.object({ checkedAt: z.string().datetime(), total: z.number().int().nonnegative(), capped: z.boolean(), items: z.array(z.object({ address: z.string(), scannedTokens: z.number().int().positive() })).max(50) });
+    const whaleSchema = z.object({
+      checkedAt: z.string().datetime(),
+      items: z.array(z.object({
+        address: z.string(),
+        poolSymbol: z.string(),
+        pairName: z.string(),
+        dexName: z.string(),
+        realizedPnlUsd: z.number().finite(),
+        unrealizedPnlUsd: z.number().finite(),
+        winRatePct: z.number().finite().nullable(),
+        totalTokens: z.number().int().nonnegative(),
+        lastTradeUsd: z.number().finite(),
+      })).max(20),
+    });
     const parsed = schema.safeParse(row?.value);
+    const parsedWhales = whaleSchema.safeParse(whaleRow?.value);
     const limit = Math.min(50,q.data.limit);
-    return { snapshot: parsed.success ? { ...parsed.data, items: parsed.data.items.slice(0,limit), capped: parsed.data.total > limit, stale: Date.parse(parsed.data.checkedAt) > +clock() || +clock() - Date.parse(parsed.data.checkedAt) > 30 * 60_000 } : null };
+    return {
+      snapshot: parsed.success ? { ...parsed.data, items: parsed.data.items.slice(0,limit), capped: parsed.data.total > limit, stale: Date.parse(parsed.data.checkedAt) > +now || +now - Date.parse(parsed.data.checkedAt) > 30 * 60_000 } : null,
+      trendingWhales: parsedWhales.success ? { ...parsedWhales.data, stale: Date.parse(parsedWhales.data.checkedAt) > +now || +now - Date.parse(parsedWhales.data.checkedAt) > 60 * 60_000 } : null,
+    };
+  });
+
+  app.get('/v1/smart-money/lookup/:address', { preHandler: makeAuthenticate(deps), config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const params = z.object({ address: z.string().trim().min(32).max(44) }).safeParse(req.params);
+    if (!params.success || !isSolanaAddress(params.data.address)) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    const address = params.data.address;
+    const now = clock();
+    const cached = getCachedWalletProfile(address, +now);
+    const trackedRow = typeof db.trackedWallet?.findUnique === 'function'
+      ? await db.trackedWallet.findUnique({ where: { address }, select: { active: true, label: true, researchReview: true } })
+      : null;
+    const tracked = trackedRow ? { active: trackedRow.active, label: trackedRow.label, researchReview: trackedRow.researchReview } : null;
+    if (cached) {
+      return { ...cached, tracked, cached: true, attribution: 'Data by CoinGecko API' };
+    }
+    const source = await deps.walletLookupSource?.().catch(() => null);
+    if (!source) return reply.code(503).send({ error: 'WALLET_LOOKUP_UNAVAILABLE' });
+
+    const [balRes, pnlRes, tradesRes] = await Promise.allSettled([
+      source.getWalletBalances(address),
+      source.getWalletPnl(address),
+      source.getWalletTrades(address),
+    ]);
+    if (balRes.status === 'rejected' && pnlRes.status === 'rejected' && tradesRes.status === 'rejected') {
+      return reply.code(502).send({ error: 'WALLET_LOOKUP_FAILED' });
+    }
+    const balances = balRes.status === 'fulfilled' ? balRes.value : null;
+    const pnl = pnlRes.status === 'fulfilled' ? pnlRes.value : null;
+    const trades = tradesRes.status === 'fulfilled' ? tradesRes.value : null;
+
+    const mints = [...new Set([
+      ...(balances?.balances.map((b) => b.address) ?? []),
+      ...(pnl?.tokenStats.map((s) => s.address) ?? []),
+    ])].filter((m) => isSolanaAddress(m)).slice(0, 40);
+    const imageByMint = new Map<string, string | null>();
+    if (mints.length && typeof db.token?.findMany === 'function') {
+      const tokenRows = await db.token.findMany({ where: { mint: { in: mints } }, select: { id: true, mint: true } });
+      if (tokenRows.length) {
+        const imgs = await marketTokenImages(db, tokenRows);
+        for (const t of tokenRows) imageByMint.set(t.mint, imgs.get(t.id) ?? null);
+      }
+    }
+
+    const profile = buildInstantWalletProfile(address, balances, pnl, trades, now, imageByMint);
+    setCachedWalletProfile(address, profile, +now);
+    return { ...profile, tracked, cached: false, attribution: 'Data by CoinGecko API' };
   });
 
   app.get('/v1/admin/wallet-research/health', admin, async () => {

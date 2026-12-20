@@ -20,6 +20,31 @@ export const CG_PNL_PREFIX = 'wallet.cg.pnl.';
 export const CG_TRADES_PREFIX = 'wallet.cg.trades.';
 export const CG_TRANSFERS_PREFIX = 'wallet.cg.transfers.';
 export const CG_BALANCES_PREFIX = 'wallet.cg.balances.';
+export const CG_TRENDING_WHALES_KEY = 'wallet.discovery.trendingWhales';
+export const CG_TRENDING_DISCOVERY_LAST_KEY = 'wallet.cg.trendingDiscovery.lastAt';
+
+export const CG_TRENDING_WHALE_BUDGETS = {
+  cooldownMs: 30 * 60_000,
+  maxPools: 3,
+  minTradeUsd: 500,
+  maxPnlChecks: 6,
+  maxTokensLimit: 2_500,
+  minRealizedPnlUsd: 1_000,
+  maxRealizedPnlUsd: 5_000_000,
+  maxStoredWhales: 8,
+} as const;
+
+export interface TrendingWhaleItem {
+  address: string;
+  poolSymbol: string;
+  pairName: string;
+  dexName: string;
+  realizedPnlUsd: number;
+  unrealizedPnlUsd: number;
+  winRatePct: number | null;
+  totalTokens: number;
+  lastTradeUsd: number;
+}
 
 /** Strict per-cycle Analyst-plan budgets to keep background credit usage minimal (~11 credits / 15m max). */
 export const CG_WALLET_BUDGETS = {
@@ -610,5 +635,201 @@ export async function refreshCoinGeckoBalances(
       out.failures++;
     }
   }
+  return out;
+}
+
+/**
+ * Discovers profitable whale wallets trading top trending Solana pools via CoinGecko Analyst
+ * (zero Helius RPC cost). Filters out MEV/arb bots and non-positive net PnL wallets, upserts
+ * passing addresses as PENDING WalletCandidate rows (never overwriting reviewed rows), and
+ * persists the latest snapshot for the Smart Money UI.
+ */
+export async function discoverTrendingWhaleCandidates(
+  db: PrismaClient,
+  source: Pick<WalletOnchainSource, 'getTrendingPools' | 'getPoolRecentTrades' | 'getWalletPnl'> | null,
+  now = new Date(),
+): Promise<{ skipped?: string; poolsScanned: number; checked: number; discovered: number; errors: number }> {
+  const out: { skipped?: string; poolsScanned: number; checked: number; discovered: number; errors: number } = {
+    poolsScanned: 0,
+    checked: 0,
+    discovered: 0,
+    errors: 0,
+  };
+  if (!source?.getTrendingPools || !source?.getPoolRecentTrades) {
+    out.skipped = 'SOURCE_UNAVAILABLE';
+    return out;
+  }
+
+  const lastRow = await db.systemSetting.findUnique({ where: { key: CG_TRENDING_DISCOVERY_LAST_KEY } });
+  const lastAt = (lastRow?.value as { at?: unknown } | null)?.at;
+  if (isFreshIso(lastAt, now, CG_TRENDING_WHALE_BUDGETS.cooldownMs)) {
+    out.skipped = 'COOLDOWN';
+    return out;
+  }
+
+  const pools = await source.getTrendingPools(CG_TRENDING_WHALE_BUDGETS.maxPools).catch(() => {
+    out.errors++;
+    return [];
+  });
+  out.poolsScanned = pools.length;
+  if (!pools.length) {
+    await db.systemSetting.upsert({
+      where: { key: CG_TRENDING_DISCOVERY_LAST_KEY },
+      create: { key: CG_TRENDING_DISCOVERY_LAST_KEY, value: { at: now.toISOString() }, updatedAt: now },
+      update: { value: { at: now.toISOString() }, updatedAt: now },
+    });
+    return out;
+  }
+
+  const candidateMap = new Map<string, { address: string; poolSymbol: string; pairName: string; dexName: string; lastTradeUsd: number }>();
+  for (const pool of pools) {
+    try {
+      const trades = await source.getPoolRecentTrades(pool.poolAddress, CG_TRENDING_WHALE_BUDGETS.minTradeUsd);
+      for (const tr of trades) {
+        if (!BASE58_ADDRESS.test(tr.walletAddress) || DISCOVERY_EXCLUDED_ADDRESSES.has(tr.walletAddress)) continue;
+        const prev = candidateMap.get(tr.walletAddress);
+        if (!prev || tr.volumeUsd > prev.lastTradeUsd) {
+          candidateMap.set(tr.walletAddress, {
+            address: tr.walletAddress,
+            poolSymbol: sanitizeUntrusted(pool.baseSymbol, 32) || 'TOKEN',
+            pairName: sanitizeUntrusted(pool.pairName, 64) || 'TOKEN / SOL',
+            dexName: sanitizeUntrusted(pool.dexName, 40) || 'Solana DEX',
+            lastTradeUsd: tr.volumeUsd,
+          });
+        }
+      }
+    } catch {
+      out.errors++;
+    }
+  }
+
+  const rawAddresses = [...candidateMap.keys()];
+  if (rawAddresses.length) {
+    const [trackedRows, rejectedRows] = await Promise.all([
+      typeof db.trackedWallet?.findMany === 'function'
+        ? db.trackedWallet.findMany({ where: { address: { in: rawAddresses } }, select: { address: true } })
+        : Promise.resolve([]),
+      typeof db.walletCandidate?.findMany === 'function'
+        ? db.walletCandidate.findMany({ where: { status: 'REJECTED', address: { in: rawAddresses } }, select: { address: true } })
+        : Promise.resolve([]),
+    ]);
+    const excluded = new Set([...trackedRows.map((r) => r.address), ...rejectedRows.map((r) => r.address)]);
+    const toCheck = rawAddresses.filter((a) => !excluded.has(a)).slice(0, CG_TRENDING_WHALE_BUDGETS.maxPnlChecks);
+
+    const cachedRows = toCheck.length
+      ? await db.systemSetting.findMany({ where: { key: { in: toCheck.map((a) => `${CG_PNL_PREFIX}${a}`) } } })
+      : [];
+    const cachedByAddr = new Map<string, CoinGeckoPnlSummary>();
+    for (const row of cachedRows) {
+      const addr = row.key.slice(CG_PNL_PREFIX.length);
+      const val = row.value as Partial<CoinGeckoPnlSummary> | null;
+      if (val && isFreshIso(val.checkedAt, now, CG_WALLET_BUDGETS.pnlCacheTtlMs)) {
+        cachedByAddr.set(addr, val as CoinGeckoPnlSummary);
+      }
+    }
+
+    const whales: TrendingWhaleItem[] = [];
+    for (const addr of toCheck) {
+      let summary = cachedByAddr.get(addr);
+      if (!summary) {
+        out.checked++;
+        try {
+          const pnl = await source.getWalletPnl(addr);
+          if (!pnl) continue;
+          summary = summarizeCoinGeckoPnl(pnl, now);
+          await db.systemSetting.upsert({
+            where: { key: `${CG_PNL_PREFIX}${addr}` },
+            create: { key: `${CG_PNL_PREFIX}${addr}`, value: summary as unknown as Prisma.InputJsonValue, updatedAt: now },
+            update: { value: summary as unknown as Prisma.InputJsonValue, updatedAt: now },
+          });
+        } catch {
+          out.errors++;
+          continue;
+        }
+      }
+
+      const realized = summary.totalRealizedPnlUsd ?? 0;
+      const unrealized = summary.totalUnrealizedPnlUsd ?? 0;
+      const totalTokens = summary.totalTokens ?? 0;
+      if (totalTokens > CG_TRENDING_WHALE_BUDGETS.maxTokensLimit) continue;
+      if (realized < CG_TRENDING_WHALE_BUDGETS.minRealizedPnlUsd || realized > CG_TRENDING_WHALE_BUDGETS.maxRealizedPnlUsd) continue;
+      if (realized + unrealized <= 0) continue;
+
+      const meta = candidateMap.get(addr)!;
+      const winRatePct = summary.organicTokens > 0
+        ? Math.round((summary.profitableOrganicTokens / summary.organicTokens) * 1000) / 10
+        : null;
+      const score = Math.min(95, Math.max(40, Math.round(
+        40 + (realized >= 100_000 ? 30 : realized >= 25_000 ? 22 : realized >= 5_000 ? 14 : 6) +
+        (winRatePct != null ? Math.min(25, winRatePct * 0.25) : 5),
+      )));
+
+      whales.push({
+        address: addr,
+        poolSymbol: meta.poolSymbol,
+        pairName: meta.pairName,
+        dexName: meta.dexName,
+        realizedPnlUsd: Math.round(realized * 100) / 100,
+        unrealizedPnlUsd: Math.round(unrealized * 100) / 100,
+        winRatePct,
+        totalTokens,
+        lastTradeUsd: meta.lastTradeUsd,
+      });
+
+      if (typeof db.walletCandidate?.findUnique === 'function' && typeof db.walletCandidate?.upsert === 'function') {
+        const existing = await db.walletCandidate.findUnique({ where: { address: addr }, select: { status: true } });
+        if (!existing || existing.status === 'PENDING') {
+          const evidence = {
+            source: 'coingecko_trending_whale',
+            checkedAt: now.toISOString(),
+            poolSymbol: meta.poolSymbol,
+            pairName: meta.pairName,
+            dexName: meta.dexName,
+            realizedPnlUsd: Math.round(realized * 100) / 100,
+            unrealizedPnlUsd: Math.round(unrealized * 100) / 100,
+            winRatePct,
+            totalTokens,
+            lastTradeUsd: meta.lastTradeUsd,
+          };
+          await db.walletCandidate.upsert({
+            where: { address: addr },
+            create: {
+              address: addr,
+              score,
+              winnerTokens: Math.max(2, summary.profitableOrganicTokens),
+              status: 'PENDING',
+              evidence: evidence as unknown as Prisma.InputJsonValue,
+            },
+            update: {
+              score,
+              winnerTokens: Math.max(2, summary.profitableOrganicTokens),
+              evidence: evidence as unknown as Prisma.InputJsonValue,
+            },
+          });
+        }
+      }
+      out.discovered++;
+    }
+
+    whales.sort((a, b) => b.realizedPnlUsd - a.realizedPnlUsd);
+    await db.systemSetting.upsert({
+      where: { key: CG_TRENDING_WHALES_KEY },
+      create: {
+        key: CG_TRENDING_WHALES_KEY,
+        value: { checkedAt: now.toISOString(), items: whales.slice(0, CG_TRENDING_WHALE_BUDGETS.maxStoredWhales) } as unknown as Prisma.InputJsonValue,
+        updatedAt: now,
+      },
+      update: {
+        value: { checkedAt: now.toISOString(), items: whales.slice(0, CG_TRENDING_WHALE_BUDGETS.maxStoredWhales) } as unknown as Prisma.InputJsonValue,
+        updatedAt: now,
+      },
+    });
+  }
+
+  await db.systemSetting.upsert({
+    where: { key: CG_TRENDING_DISCOVERY_LAST_KEY },
+    create: { key: CG_TRENDING_DISCOVERY_LAST_KEY, value: { at: now.toISOString() }, updatedAt: now },
+    update: { value: { at: now.toISOString() }, updatedAt: now },
+  });
   return out;
 }
