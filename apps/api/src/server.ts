@@ -66,6 +66,7 @@ async function main() {
     paperQuotes:{getQuote:request=>paperQuoteClient.getQuote(request)},
     // One-token on-demand market quote. No wallet, signing or execution access.
     marketQuotes: new DexScreenerSource({ baseUrl: process.env.DEXSCREENER_BASE_URL }),
+    walletLookupSource: () => coingeckoWalletSourceFromSettings(db),
     requestWalletSync: () => queues.requestWalletSync(),
     enqueueExecution: (job) => queues.enqueueExecution(job),
     account: { db, verifier: createRuntimePrivyVerifier(runtime), requestPersonalResearch: userId => personalResearch.request(userId), requestTokenDiscovery: mint => queues.enqueueTokenDiscovery(mint), requestMembershipSync: userId => queues.requestWyntraxHoldings(userId) },

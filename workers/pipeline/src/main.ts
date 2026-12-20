@@ -25,6 +25,7 @@ import { deliverEarlyRadarTelegram, telegramConfigFromSettings, TelegramBotApiTr
 import { aiProviderFromSettings, coingeckoConfigFromSettings, tregConfigFromSettings } from './integrationSettings';
 import {
   coingeckoWalletSourceFromSettings,
+  discoverTrendingWhaleCandidates,
   refreshCoinGeckoBalances,
   refreshCoinGeckoTransfers,
   refreshCoinGeckoWalletTrades,
@@ -326,10 +327,13 @@ async function main(): Promise<void> {
       return JSON.stringify({ ingest, graph: await rebuildFundingGraph(db) });
     }, { connection, concurrency: 1 }) },
     { queue: QUEUE_NAMES.walletDiscovery, create: () => new Worker(QUEUE_NAMES.walletDiscovery, async () => {
-      const tiers = await helius.rpcTiers(15_000);
-      if (!tiers.primary) return 'needs a Helius RPC URL';
       const now = new Date();
-      return JSON.stringify({ scan: await scanEarlyBuyers(db, tiers.primary, now, { fallbackRpc: tiers.fallback ?? undefined }), discovery: await discoverCandidates(db, now, { holdings: tiers.primary }) });
+      const [tiers, cgWallet] = await Promise.all([helius.rpcTiers(15_000), coingeckoWalletSourceFromSettings(db)]);
+      const trendingWhales = cgWallet
+        ? await discoverTrendingWhaleCandidates(db, cgWallet, now).catch((e) => { console.error('trending_whales_failed:', e instanceof Error ? e.message : e); return null; })
+        : null;
+      if (!tiers.primary) return JSON.stringify({ skipped: 'needs a Helius RPC URL', trendingWhales });
+      return JSON.stringify({ scan: await scanEarlyBuyers(db, tiers.primary, now, { fallbackRpc: tiers.fallback ?? undefined }), discovery: await discoverCandidates(db, now, { holdings: tiers.primary }), trendingWhales });
     }, { connection, concurrency: 1 }) },
     // User-requested, token-scoped discovery. It adds provisional wallets and bounded recent history, then asks for a webhook sync.
     { queue: QUEUE_NAMES.tokenDiscovery, create: () => new Worker(QUEUE_NAMES.tokenDiscovery, async (job) => {

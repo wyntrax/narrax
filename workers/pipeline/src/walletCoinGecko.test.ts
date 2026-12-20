@@ -4,7 +4,10 @@ import { USDC_MINT, WSOL_MINT, type WalletOnchainTrade } from '@narra/market-dat
 import { KNOWN_SERVICE_FUNDERS } from '@narra/smart-money';
 import {
   CG_PNL_PREFIX,
+  CG_TRENDING_DISCOVERY_LAST_KEY,
+  CG_TRENDING_WHALES_KEY,
   coingeckoWalletSourceFromSettings,
+  discoverTrendingWhaleCandidates,
   mapCoinGeckoTradeToSwap,
   preScreenCandidatesWithCoinGecko,
   refreshCoinGeckoTransfers,
@@ -250,5 +253,48 @@ describe('walletCoinGecko', () => {
     expect(out.relationshipsCreated).toBe(1);
     expect(upsertedRels).toHaveLength(1);
     expect(upsertedRels[0]).toMatchObject({ where: { fromId_toId_kind: { fromId: 'w1', toId: 'w2', kind: 'TRANSFER' } } });
+  });
+
+  it('discovers profitable trending-pool whales, excludes MEV bots and negative PnL, and respects cooldown', async () => {
+    const W3 = 'GJvewfRjqTUPtx6WsBSUnaFbdgXwgXnWfpDyLm65T4YA';
+    const stored = new Map<string, unknown>();
+    const candidates = new Map<string, unknown>();
+    const db = {
+      systemSetting: {
+        findUnique: vi.fn(async ({ where }: { where: { key: string } }) => stored.has(where.key) ? { key: where.key, value: stored.get(where.key) } : null),
+        findMany: vi.fn(async ({ where }: { where: { key: { in: string[] } } }) => where.key.in.flatMap((k) => stored.has(k) ? [{ key: k, value: stored.get(k) }] : [])),
+        upsert: vi.fn(async ({ where, create }: { where: { key: string }; create: { value: unknown } }) => { stored.set(where.key, create.value); return { key: where.key, value: create.value }; }),
+      },
+      trackedWallet: { findMany: vi.fn(async () => []) },
+      walletCandidate: {
+        findMany: vi.fn(async () => []),
+        findUnique: vi.fn(async ({ where }: { where: { address: string } }) => candidates.get(where.address) ?? null),
+        upsert: vi.fn(async ({ where, create }: { where: { address: string }; create: unknown }) => { candidates.set(where.address, create); return create; }),
+      },
+    } as unknown as PrismaClient;
+
+    const getTrendingPools = vi.fn(async () => [{ poolAddress: 'pool1', baseTokenAddress: T1, baseSymbol: 'ALPHA', pairName: 'ALPHA / SOL', dexName: 'Raydium', liquidityUsd: 100_000 }]);
+    const getPoolRecentTrades = vi.fn(async () => [
+      { walletAddress: W1, kind: 'buy' as const, volumeUsd: 2_500, timestamp: now.toISOString(), txHash: 'tx1' },
+      { walletAddress: W2, kind: 'buy' as const, volumeUsd: 4_000, timestamp: now.toISOString(), txHash: 'tx2' },
+      { walletAddress: W3, kind: 'buy' as const, volumeUsd: 1_200, timestamp: now.toISOString(), txHash: 'tx3' },
+    ]);
+    const getWalletPnl = vi.fn(async (addr: string) => {
+      if (addr === W1) return { walletAddress: addr, totalRealizedPnlUsd: 45_000, totalUnrealizedPnlUsd: 5_000, totalTokens: 30, tokenStats: [{ network: 'solana', address: T1, name: null, symbol: null, decimals: 6, realizedPnlUsd: 45_000, unrealizedPnlUsd: 5_000, avgBuyPriceUsd: 1, avgSellPriceUsd: 2, totalBuyCount: 2, totalSellCount: 2, totalBuyAmount: 10, totalSellAmount: 10, totalBuyUsd: 20_000, totalSellUsd: 65_000 }] };
+      if (addr === W2) return { walletAddress: addr, totalRealizedPnlUsd: 90_000, totalUnrealizedPnlUsd: 0, totalTokens: 4_000, tokenStats: [] }; // MEV bot excluded
+      return { walletAddress: addr, totalRealizedPnlUsd: -2_000, totalUnrealizedPnlUsd: 0, totalTokens: 10, tokenStats: [] }; // negative PnL excluded
+    });
+
+    const first = await discoverTrendingWhaleCandidates(db, { getTrendingPools, getPoolRecentTrades, getWalletPnl }, now);
+    expect(first).toMatchObject({ poolsScanned: 1, checked: 3, discovered: 1, errors: 0 });
+    expect(candidates.has(W1)).toBe(true);
+    expect(candidates.has(W2)).toBe(false);
+    expect(candidates.has(W3)).toBe(false);
+    expect(stored.has(CG_TRENDING_WHALES_KEY)).toBe(true);
+    expect(stored.has(CG_TRENDING_DISCOVERY_LAST_KEY)).toBe(true);
+
+    const second = await discoverTrendingWhaleCandidates(db, { getTrendingPools, getPoolRecentTrades, getWalletPnl }, new Date(+now + 5 * 60_000));
+    expect(second.skipped).toBe('COOLDOWN');
+    expect(getTrendingPools).toHaveBeenCalledTimes(1);
   });
 });

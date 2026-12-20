@@ -42,10 +42,31 @@ export function WalletFlows(){
  </>}
  <Pager page={paging.page} previous={paging.previous} next={()=>paging.next(query.data?.nextCursor??null)} canNext={!query.isFetching&&!query.isError&&!!query.data?.nextCursor}/></>;
 }
-export function EmergingWallets(){
- const t=useTranslations('workspace.smartResearch'),f=useFormat(),query=useResearchQuery('smart-money/emerging',EmergingSchema,true,60000);
+export function EmergingWallets({onInspect}:{onInspect?:(address:string)=>void}={}){
+ const id=useLocale()==='id',t=useTranslations('workspace.smartResearch'),f=useFormat(),query=useResearchQuery('smart-money/emerging',EmergingSchema,true,60000);
  if(query.isError)return <ResourceError error={query.error} retry={()=>void query.refetch()}/>;
  if(query.isPending)return <Loading/>;
  const s=query.data.snapshot;
- return <><p>{t('emergingNote')}</p>{!s?<Empty body={t('noEmerging')}/>:<><p>{f.date(s.checkedAt)} · {(s.stale)?t('stale'):t('recorded')}{s.capped&&` · ${t('capped')}`}</p><DataTable caption={t('emerging')} headers={[t('wallet'),t('scannedTokens')]} rows={s.items.map(w=>({key:w.address,cells:[<span key="wallet"><Link href={`/app/smart-money/${encodeURIComponent(w.address)}`}>{w.address}</Link> <a href={`https://solscan.io/account/${encodeURIComponent(w.address)}`} target="_blank" rel="noopener noreferrer">Solscan ↗</a></span>,f.number(w.scannedTokens,0)]}))}/></>}</>;
+ const whales=query.data.trendingWhales;
+ const fmtSigned=(v:number)=>`${v>0?'+':''}${f.usd(v)}`;
+ return <div className="wl-emerging">
+  {whales&&whales.items.length>0&&<div className="wl-whales-block">
+   <h3>{id?'Whale pool trending (CoinGecko)':'Trending-pool whales (CoinGecko)'}</h3>
+   <p className="research-note">{f.date(whales.checkedAt)} · {whales.stale?t('stale'):t('recorded')} · {id?'Disaring otomatis dari bot MEV/arb dan PnL negatif.':'Filtered to exclude MEV/arb bots and non-positive net PnL.'}</p>
+   <DataTable
+    caption={id?'Whale pool trending':'Trending-pool whales'}
+    headers={[t('wallet'),id?'Pool aktif':'Active pool',id?'PnL terealisasi':'Realized PnL','Win rate',id?'Trade terakhir':'Last trade','']}
+    rows={whales.items.map(w=>({key:w.address,cells:[
+     <span key="w"><Link href={`/app/smart-money/${encodeURIComponent(w.address)}`}>{`${w.address.slice(0,4)}…${w.address.slice(-4)}`}</Link> <a href={`https://solscan.io/account/${encodeURIComponent(w.address)}`} target="_blank" rel="noopener noreferrer">Solscan ↗</a></span>,
+     <span key="p">{w.pairName}<small>{w.dexName}</small></span>,
+     fmtSigned(w.realizedPnlUsd),
+     w.winRatePct!=null?`${f.number(w.winRatePct,1)}%`:(id?'Tidak diketahui':'Unknown'),
+     f.usd(w.lastTradeUsd),
+     onInspect?<button key="i" type="button" className="research-control wl-inspect-btn" onClick={()=>onInspect(w.address)}>{id?'Inspeksi':'Inspect'}</button>:'',
+    ]}))}
+   />
+  </div>}
+  <p>{t('emergingNote')}</p>
+  {!s?<Empty body={t('noEmerging')}/>:<><p>{f.date(s.checkedAt)} · {(s.stale)?t('stale'):t('recorded')}{s.capped&&` · ${t('capped')}`}</p><DataTable caption={t('emerging')} headers={[t('wallet'),t('scannedTokens')]} rows={s.items.map(w=>({key:w.address,cells:[<span key="wallet"><Link href={`/app/smart-money/${encodeURIComponent(w.address)}`}>{w.address}</Link> <a href={`https://solscan.io/account/${encodeURIComponent(w.address)}`} target="_blank" rel="noopener noreferrer">Solscan ↗</a></span>,f.number(w.scannedTokens,0)]}))}/></>}
+ </div>;
 }

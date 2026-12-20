@@ -71,6 +71,14 @@ export const AnalysisSchema=z.object({
 export const TokenSchema=TokenRef.extend({
   latestEvidence:LatestEvidenceSchema.optional(),
   radarSafety:RadarSafetyViewSchema.optional(),
+  cloneShield:z.object({
+    status:z.enum(['POTENTIAL_CLONE','CANONICAL','NO_RIVALS']),
+    isPotentialClone:z.boolean(),
+    reason:text.nullable(),
+    liquidityRatio:nullable,
+    competingCount:number,
+    canonical:z.object({mint:text,symbol:text,name:text,liquidityUsd:number,dexId:text.nullable()}).nullable(),
+  }).nullish(),
   developerHolding:z.object({wallet:text,holdingPct:number.min(0).max(100),signature:text,source:z.literal('INITIAL_MINT_AUTHORITY'),at:date,relatedWalletsIncluded:z.boolean()}).nullish(),
   smartMoneyActivity:z.object({windowHours:number,activeWallets:number,netFlowSol:number,wallets:z.array(z.object({address:text,label:text.nullable(),score:nullable,style:text.nullable(),buys:number,sells:number,netSol:number,lastAt:date}))}).nullish(),
  observation:MarketObservation.nullish(),

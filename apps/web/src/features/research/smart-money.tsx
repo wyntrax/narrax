@@ -12,6 +12,7 @@ import {usePagination} from './pagination';
 import {PageHeading,Section,Metrics,Facts,DataTable,Loading,ResourceError,Empty,Pager,Stamp,Locked,useFormat} from './ui';
 import './smart-money.css';
 import {QualificationBadge,WalletFlows,EmergingWallets} from './wallet-research';
+import {WalletLookupPanel} from './wallet-lookup';
 import {investigationCopy} from '../investigation/copy';
 import {InvestigationPage} from '../investigation/page';
 import {WalletLeaderboard} from './wallet-ranking';
@@ -35,11 +36,14 @@ const WALLET_STYLES=['NARRATIVE_LEADER','EARLY_MOMENTUM','SWING','ROTATION','SCA
 /** Tracked-wallet directory. Scores are labelled unverified model estimates, and a missing value never becomes zero. */
 export function SmartMoneyPage(){
   const t=useTranslations('workspace'),[input,setInput]=useState(''),[search,setSearch]=useState(''),[source,setSource]=useState(''),[style,setStyle]=useState(''),[hideAutomated,setHideAutomated]=useState(false),[sort,setSort]=useState<Sort>('recent');
-  const {access}=useResearch(),rankingsAllowed=hasFeature(access,'research.smart_money_rankings'),investigationAllowed=hasFeature(access,'research.smart_money_investigation');
+  const {access}=useResearch(),rankingsAllowed=hasFeature(access,'research.smart_money_rankings'),lookupAllowed=hasFeature(access,'research.wallet_detail'),investigationAllowed=hasFeature(access,'research.smart_money_investigation');
+  const [tab,setTab]=useState(rankingsAllowed?'rankings':'flows');
+  const [lookupAddress,setLookupAddress]=useState<string|null>(null);
  const locale=useLocale()==='id'?'id':'en',id=locale==='id',research=useTranslations('workspace.smartResearch'),inv=investigationCopy[locale];
- const labels={rankings:id?'Peringkat':'Rankings',directory:id?'Direktori wallet':'Wallet directory',flows:research('flows'),emerging:research('emerging'),forensics:inv.suiteInvestigation};
+ const labels={rankings:id?'Peringkat':'Rankings',directory:id?'Direktori wallet':'Wallet directory',flows:research('flows'),emerging:research('emerging'),lookup:id?'Cek instan':'Instant lookup',forensics:inv.suiteInvestigation};
+ const inspectWallet=(address:string)=>{setLookupAddress(address);setTab('lookup');};
    return <div className="sm-page"><PageHeading title={t('smartMoney')} body={t('enhance.walletBody')}/>
-   <Tabs.Root defaultValue={rankingsAllowed?'rankings':'flows'} className="sm-tabs">
+   <Tabs.Root value={tab} onValueChange={setTab} className="sm-tabs">
     <Tabs.List className="sm-tab-list" aria-label={t('smartMoney')}>{Object.entries(labels).map(([value,label])=><Tabs.Trigger key={value} className="sm-tab" value={value}>{label}{value==='rankings'&&!rankingsAllowed&&<span className="sm-chip">{access.features['research.smart_money_rankings']?.requiredTier??'PRO'}</span>}{value==='forensics'&&!investigationAllowed&&<span className="sm-chip">{access.features['research.smart_money_investigation']?.requiredTier??'PRO'}</span>}</Tabs.Trigger>)}</Tabs.List>
     <Tabs.Content className="sm-tab-panel" value="rankings">{rankingsAllowed?<WalletLeaderboard/>:<Locked tier={access.features['research.smart_money_rankings']?.requiredTier??'PRO'}/>}</Tabs.Content>
     <Tabs.Content className="sm-tab-panel" value="directory">
@@ -50,7 +54,8 @@ export function SmartMoneyPage(){
   {sort==='score'&&<p className="research-note">{t('smSortNote')}</p>}
      <WalletList key={`${search}:${source}:${style}:${hideAutomated}:${sort}`} search={search} source={source} style={style} hideAutomated={hideAutomated} sort={sort}/></Tabs.Content>
     <Tabs.Content className="sm-tab-panel" value="flows"><Section title={labels.flows}><p className="research-note">{research('help')}</p><WalletFlows/></Section></Tabs.Content>
-    <Tabs.Content className="sm-tab-panel" value="emerging"><Section title={labels.emerging}><EmergingWallets/></Section></Tabs.Content>
+    <Tabs.Content className="sm-tab-panel" value="emerging"><Section title={labels.emerging}><EmergingWallets onInspect={lookupAllowed?inspectWallet:undefined}/></Section></Tabs.Content>
+    <Tabs.Content className="sm-tab-panel" value="lookup"><Section title={labels.lookup}>{lookupAllowed?<WalletLookupPanel initialAddress={lookupAddress}/>:<Locked tier={access.features['research.wallet_detail']?.requiredTier??'EARLY_ACCESS'}/>}</Section></Tabs.Content>
     <Tabs.Content className="sm-tab-panel" value="forensics"><InvestigationPage embedded/></Tabs.Content>
    </Tabs.Root></div>;
 }
