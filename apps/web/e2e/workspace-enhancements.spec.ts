@@ -21,7 +21,7 @@ test('opportunities are thesis cards rather than another token screener',async({
  await expect(page.locator('.idea-board')).toBeVisible();await expect(page.getByRole('link',{name:'Open token screener'})).toBeVisible();
  await expect(page.getByLabel('Market cap range')).toHaveCount(0);expect(requests.some(p=>p.startsWith('/v1/tokens?'))).toBe(false);
  await page.getByRole('button',{name:'Review this idea'}).click();await expect(page.getByRole('heading',{name:'Current market check'})).toBeVisible();await expect(page.locator('.score-breakdown')).toBeVisible();
- await page.getByRole('button',{name:'Inspect analysis'}).click();await expect(page.getByText('Wait for more evidence.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Inspect analysis'})).toHaveAttribute('aria-expanded','true');await expect(page.getByText('Wait for more evidence.')).toBeVisible();
 });
 test('pending wallet profiles remain visible and open real detail/trade routes',async({page})=>{
  const requests=await researchApi(page,(path,url)=>path==='/v1/smart-money/wallets'?{body:{items:[wallet],nextCursor:null}}:path===`/v1/wallets/${token.mint}`?{body:detail}:path===`/v1/wallets/${token.mint}/trades`?{body:{items:url.searchParams.get('side')==='SELL'?[]:[{id:'tx1',at:observation.at,side:'BUY',amountSol:1.25,marketCapUsd:null,signature:'5'.repeat(88),token:{mint:token.mint,symbol:'ROBOT'}}],nextCursor:null}}:undefined);
@@ -43,14 +43,14 @@ test('alert badge updates after marking read and disappears at zero',async({page
   const all=route.request().url().endsWith('read-all');unread=all?0:1;
   return route.fulfill({headers:{'access-control-allow-origin':'http://localhost:4010'},json:all?{marked:1}:{id:'a1',read:true}});
  });
- await enterWorkspace(page,'/app/alerts');await expect(page.locator('.research-sidebar .nav-alert-badge')).toHaveText('2');
- await page.getByRole('button',{name:'Mark read',exact:true}).click();await expect(page.locator('.research-sidebar .nav-alert-badge')).toHaveText('1');
+ await enterWorkspace(page,'/app/alerts');await expect(page.locator('.research-tools .nav-alert-badge')).toHaveText('2');
+ await page.getByRole('button',{name:'Mark read',exact:true}).click();await expect(page.locator('.research-tools .nav-alert-badge')).toHaveText('1');
  await page.getByRole('button',{name:'Mark all read',exact:true}).click();await expect(page.locator('.nav-alert-badge')).toHaveCount(0);
 });
 test('invalid retained wallet addresses are labeled and never linked as chain evidence',async({page})=>{
  await researchApi(page,path=>path==='/v1/smart-money/wallets'?{body:{items:[{...wallet,address:'invalid-historical-wallet'}],nextCursor:null}}:undefined);
   await enterWorkspace(page,'/app/smart-money');await page.getByRole('tab',{name:'Wallet directory',exact:true}).click();await expect(page.getByText('Invalid historical address; no chain lookup available')).toBeVisible();
- await expect(page.locator('.research-table a')).toHaveCount(0);await page.getByRole('button',{name:'Inspect historical scores and analysis'}).click();await expect(page.locator('.research-table a')).toHaveCount(0);
+ await expect(page.locator('.research-table a')).toHaveCount(0);
 });
 for(const theme of ['dark','light'])test(`sign in: visible primary action and home links in ${theme}`,async({page})=>{
  await page.context().addCookies([{name:'NARRA_THEME',value:theme,url:'http://localhost:4010'}]);await researchApi(page);await page.goto('/app');
@@ -63,7 +63,7 @@ for(const theme of ['dark','light'])test(`sign in: visible primary action and ho
 for(const locale of ['en','id'])test(`mobile wallet explorer, badges and full-width layout in ${locale}`,async({page})=>{
  await page.setViewportSize({width:390,height:844});await researchApi(page,path=>path==='/v1/smart-money/wallets'?{body:{items:[wallet],nextCursor:null}}:undefined);
   await page.goto(locale==='id'?'/id/app/smart-money':'/app/smart-money');await page.getByRole('button',{name:locale==='id'?'Lanjutkan':'Continue',exact:true}).click();await page.getByRole('tab',{name:locale==='id'?'Direktori wallet':'Wallet directory',exact:true}).click();await expect(page.locator('.research-table')).toBeVisible();
- await expect(page.locator('.research-context')).toHaveCount(0);await expect(page.locator('.research-bottom-nav .nav-alert-badge')).toHaveText('1');
+ await expect(page.locator('.research-context')).toHaveCount(0);await expect(page.locator('.research-tools .nav-alert-badge')).toHaveText('1');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(await page.locator('.research-main').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
  expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa']).analyze()).violations).toEqual([]);
 });

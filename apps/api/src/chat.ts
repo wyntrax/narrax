@@ -18,6 +18,8 @@ const startOfUtcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUT
 export interface ChatDeps extends Pick<AccountDeps, 'db' | 'verifier' | 'now'> {
   /** Null when no model provider is configured: chat then answers 503 and nothing else changes. */
   llm: LlmProvider | null;
+  /** Optional dynamic resolver (e.g. admin-managed AI settings). When set, checked per question. */
+  resolveLlm?: () => Promise<LlmProvider | null>;
   /** Chat questions allowed per minute per client address. Tests raise it; production keeps the default. */
   questionsPerMinute?: number;
 }
@@ -46,7 +48,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatDeps): void {
     const message = sanitizeUserText(body.data.message);
     if (!message) return reply.code(400).send({ error: 'INVALID_INPUT' });
     const userId = req.userId!, at = now();
-    if (!deps.llm || !(await aiEnabled(db))) return reply.code(503).send({ error: 'CHAT_UNAVAILABLE' });
+    const llm = deps.resolveLlm ? await deps.resolveLlm() : deps.llm;
+    if (!llm || !(await aiEnabled(db))) return reply.code(503).send({ error: 'CHAT_UNAVAILABLE' });
     if (busy.has(userId)) return reply.code(429).send({ error: 'CHAT_BUSY' });
     busy.add(userId);
     try {
@@ -71,7 +74,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatDeps): void {
       } else conversationId = (await db.chatConversation.create({ data: { userId } })).id;
 
       await db.chatMessage.create({ data: { conversationId, userId, role: 'USER', content: message, createdAt: at } });
-      const result = await runAgent({ llm: deps.llm, model: cfg.fastModel, temperature: cfg.temperature, maxTokens: cfg.maxTokensPerCall, ports: researchPorts(ports, db, userId, now, entry => req.log.info(entry, 'research access decision')), ctx: { userId, now: at, conversationId }, userMessage: message, history });
+      const result = await runAgent({ llm, model: cfg.fastModel, temperature: cfg.temperature, maxTokens: cfg.maxTokensPerCall, ports: researchPorts(ports, db, userId, now, entry => req.log.info(entry, 'research access decision')), ctx: { userId, now: at, conversationId }, userMessage: message, history });
       // The user sees a fixed fallback. The operator needs the reason (bad key, wrong base URL, unknown model id), so it is logged here: fixed provider text only, never a body or key.
       if (result.llmError) req.log.warn({ llmError: result.llmError, model: cfg.fastModel }, 'chat model call failed');
       await db.$transaction([

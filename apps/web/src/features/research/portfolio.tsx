@@ -1,14 +1,19 @@
 'use client';
 import {useState} from 'react';
-import {useTranslations} from 'next-intl';
-import {Activity} from 'lucide-react';
+import * as Tabs from '@radix-ui/react-tabs';
+import {useLocale,useTranslations} from 'next-intl';
+import {Activity,ArrowDownUp} from 'lucide-react';
 import {Link} from '@/i18n/navigation';
-import {useResearch,useResearchQuery} from './session';
+import {tradeCopy} from '@/features/trade/copy';
+import {proCopy} from '@/features/pro-research/copy';
+import {PersonalResearchPage} from '@/features/pro-research/pages';
+import {hasFeature,useResearch,useResearchQuery} from './session';
 import {MyBalancesSchema,MyWalletsSchema,PerformanceSchema,PositionsSchema,TradesSchema,EquitySchema,type Equity,type PositionEvaluation} from './contracts';
 import {pagePath} from './api';
 import {usePagination} from './pagination';
 import {saveTextFile} from './download';
 import {PageHeading,Section,Metrics,DataTable,Loading,ResourceError,Empty,Pager,useFormat} from './ui';
+import './research-pages.css';
 import './portfolio.css';
 import {PaperTrading} from './paper-trading';
 import {TokenIdentity} from './token-identity';
@@ -23,19 +28,32 @@ const pnlClass=(value:number|null)=>value==null?'':value>0?'pf-up':value<0?'pf-d
 
 /** The signed-in user's own paper and real account: open positions with the monitor's reading, results, trades and wallets. */
 export function PortfolioPage(){
-  const t=useTranslations('workspace'),[days,setDays]=useState(30),[simulated,setSimulated]=useState(true);
+  const t=useTranslations('workspace'),locale=useLocale()==='id'?'id':'en',pro=proCopy[locale],trade=tradeCopy[locale],{access}=useResearch(),thesisAllowed=hasFeature(access,'research.thesis_tracker');
+  const [days,setDays]=useState(30),[simulated,setSimulated]=useState(true);
  const [selectedPosition,setSelectedPosition]=useState<{id:string;key:number}>(),[tradingBusy,setTradingBusy]=useState(false);
  return <div className="pf-page">
   <PageHeading title={t('portfolio')} body={t('pf.body')} actions={<div className="research-filters">
+   <Link className="research-control button-primary" href="/app/trade"><ArrowDownUp size={15} aria-hidden="true"/>{trade.title}</Link>
    <label>{t('pf.account')}<select disabled={tradingBusy} value={simulated?'paper':'real'} onChange={e=>setSimulated(e.target.value==='paper')}><option value="paper">{t('pf.paper')}</option><option value="real">{t('pf.real')}</option></select></label>
    <label>{t('anWindow')}<select value={days} onChange={e=>setDays(Number(e.target.value))}>{DAYS.map(d=><option key={d} value={d}>{t('anDays',{days:d})}</option>)}</select></label>
   </div>}/>
-  {simulated?<PaperTrading key={selectedPosition?.key??'buy'} positionId={selectedPosition?.id} onBusy={setTradingBusy}/>:<p className="research-note">{t('pm.realReadOnly')}</p>}
-  <Positions closeDisabled={tradingBusy} onClose={id=>{setSelectedPosition(previous=>({id,key:(previous?.key??0)+1}));setSimulated(true);document.getElementById('paper-trading')?.scrollIntoView?.({behavior:'smooth',block:'start'});}}/>
-  <Results days={days} simulated={simulated}/>
-  <EquityCurve days={days} simulated={simulated}/>
-  <Trades/>
-  <Wallets/>
+  <Tabs.Root defaultValue="positions" className="ws-tabs">
+   <Tabs.List className="ws-tab-list" aria-label={t('portfolio')}>
+    <Tabs.Trigger className="ws-tab" value="positions">{t('pf.positions')}</Tabs.Trigger>
+    <Tabs.Trigger className="ws-tab" value="theses">{pro.thesis}{!thesisAllowed&&<span className="ws-tab-chip">{access.features['research.thesis_tracker']?.requiredTier??'PRO'}</span>}</Tabs.Trigger>
+   </Tabs.List>
+   <Tabs.Content className="ws-tab-panel" value="positions">
+    {simulated?<PaperTrading key={selectedPosition?.key??'buy'} positionId={selectedPosition?.id} onBusy={setTradingBusy}/>:<p className="research-note">{t('pm.realReadOnly')}</p>}
+    <Positions closeDisabled={tradingBusy} onClose={id=>{setSelectedPosition(previous=>({id,key:(previous?.key??0)+1}));setSimulated(true);document.getElementById('paper-trading')?.scrollIntoView?.({behavior:'smooth',block:'start'});}}/>
+    <Results days={days} simulated={simulated}/>
+    <EquityCurve days={days} simulated={simulated}/>
+    <Trades/>
+    <Wallets/>
+   </Tabs.Content>
+   <Tabs.Content className="ws-tab-panel" value="theses">
+    <PersonalResearchPage kind="THESIS" embedded/>
+   </Tabs.Content>
+  </Tabs.Root>
  </div>;
 }
 

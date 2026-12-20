@@ -28,6 +28,7 @@ for(const width of [1440,390])for(const screen of ['opportunities','token','heal
   await expect(panel.locator('[data-state="UNKNOWN"]')).toHaveText('Unknown');await expect(panel.getByText(/does not test CDN availability/)).toBeVisible();
  }else{
   if(screen==='opportunities'){
+   await page.getByRole('button',{name:'Expand',exact:true}).nth(1).click();
    await expect(page.getByText('Its latest radar call has no safety snapshot')).toBeVisible();
    await page.getByRole('button',{name:'Review this idea'}).first().click();
   }
@@ -36,7 +37,7 @@ for(const width of [1440,390])for(const screen of ['opportunities','token','heal
   await expect(observations).toContainText('Stale');
   const panel=page.getByRole('region',{name:'Recorded radar safety'}).filter({has:page.getByRole('heading',{name:'Recorded radar safety'})});await expect(panel).toBeVisible();await panel.scrollIntoViewIfNeeded();
   await expect(panel.getByText('BLOCK — recorded blockers')).toBeVisible();
-  await expect(panel.getByText('Shadow mode: recorded, not enforced.')).toBeVisible();
+  await expect(panel.getByText('Advisory only · not blocking')).toBeVisible();
   await expect(panel.getByText(/Evidence is now stale/)).toBeVisible();
   await panel.locator('summary').click();await expect(panel.getByRole('table')).toContainText('TOP10_CONCENTRATION');
  }

@@ -38,6 +38,7 @@ export const IntegrationsSchema=z.object({
   treg:z.object({enabled:SourcedFlag,token:SecretStatus,org:SourcedText}),
   wyntrax:z.object({enabled:SourcedFlag,apiUrl:SourcedText,apiKey:SecretStatus,creatorId:SourcedText}).optional(),
   coingecko:z.object({enabled:SourcedFlag,apiKey:SecretStatus,baseUrl:SourcedText,minIntervalMs:SourcedCount,maxInfoCallsPerRun:SourcedCount}).optional(),
+  ai:z.object({apiKey:SecretStatus,baseUrl:SourcedText,requestStyle:z.object({value:z.enum(['standard','bare','full']),source:SettingSource})}).optional(),
   invalid:z.array(z.string()),
 });
 export type Integrations=z.infer<typeof IntegrationsSchema>;

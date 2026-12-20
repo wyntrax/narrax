@@ -2,7 +2,7 @@ import {Prisma,type PrismaClient} from '@narra/database';
 import {WSOL_MINT} from '@narra/market-data';
 import {z} from 'zod';
 import {HOLDER_RPC_LIMITS,type HolderRpcResult,type HolderRpcSource} from './holderRpc';
-import {RADAR_EVIDENCE_LIMITS} from '@narra/token-intel';
+import {EARLY_RULES,RADAR_EVIDENCE_LIMITS} from '@narra/token-intel';
 import {readSocialPriority} from './researchDiagnostics';
 
 export const HOLDER_FALLBACK_KEY='research.holderFallback.progress';
@@ -86,15 +86,35 @@ export function radarHolderBudget(env:NodeJS.ProcessEnv=process.env):HolderFallb
  };
 }
 
+const MIN_EARLY_LIQUIDITY_USD=Math.min(EARLY_RULES.trencher.minLiquidityUsd,EARLY_RULES.holder.minLiquidityUsd);
+
 /** Refreshes the radar cohort independently of which tokens a market run happened to price. */
 export async function refreshRadarHolders(
  db:PrismaClient,source:HolderRpcSource,now=new Date(),opts:HolderFallbackBudget=radarHolderBudget(),
 ){
  const ids=await readSocialPriority(db,now);
- const tokens=ids.length?await db.token.findMany({where:{id:{in:ids},blacklisted:false,mint:{not:WSOL_MINT}},select:{id:true,mint:true}}):[];
+ const rawTokens=ids.length?await db.token.findMany({where:{id:{in:ids},blacklisted:false,mint:{not:WSOL_MINT}},select:{id:true,mint:true}}):[];
+ // Skip tokens that already have a *fresh* quote outside the early-radar cap/liquidity lane so
+ // scarce RPC holder quota goes strictly to eligible candidates. Missing/stale quotes stay in.
+ const excluded=new Set<string>();
+ if(rawTokens.length){
+  const metrics=await db.$queryRaw<{tokenId:string;marketCapUsd:Prisma.Decimal;liquidityUsd:Prisma.Decimal;at:Date}[]>`
+   SELECT DISTINCT ON ("tokenId") "tokenId", "marketCapUsd", "liquidityUsd", at
+   FROM "TokenMetric" WHERE "tokenId" IN (${Prisma.join(rawTokens.map(t=>t.id))}) ORDER BY "tokenId", at DESC`;
+  for(const m of metrics){
+   const age=+now-+m.at;
+   if(age<0||age>RADAR_EVIDENCE_LIMITS.marketMaxAgeMs)continue;
+   const cap=Number(m.marketCapUsd),liq=Number(m.liquidityUsd);
+   if(Number.isFinite(cap)&&Number.isFinite(liq)&&(cap<EARLY_RULES.minMarketCapUsd||cap>=EARLY_RULES.maxMarketCapUsd||liq<MIN_EARLY_LIQUIDITY_USD)){
+    excluded.add(m.tokenId);
+   }
+  }
+ }
+ const tokens=excluded.size?rawTokens.filter(t=>!excluded.has(t.id)):rawTokens;
  // `now` orders the cohort and gates stale priority rows. Retrieval provenance must use
  // the real clock: the RPC scan block time can land a second or two after the job start.
- return refreshHolderFallback(db,source,tokens,()=>now,{...opts,stateKey:RADAR_HOLDER_FALLBACK_KEY,retrievedAt:opts.retrievedAt??(()=>new Date())});
+ const result=await refreshHolderFallback(db,source,tokens,()=>now,{...opts,stateKey:RADAR_HOLDER_FALLBACK_KEY,retrievedAt:opts.retrievedAt??(()=>new Date())});
+ return {...result,holderFallbackSkippedOutOfRange:excluded.size};
 }
 
 /**

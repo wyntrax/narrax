@@ -33,6 +33,9 @@ export function checkEnv(env: Env, role: EnvRole, options: { runtimeAuth?: boole
   needUrl('REDIS_URL', ['redis:', 'rediss:'], true, 'redis:// or rediss://');
   const market = get('MARKET_DATA_ENABLED');
   if (market !== undefined && market !== 'true' && market !== 'false') errors.push('MARKET_DATA_ENABLED must be "true" or "false".');
+  bool('AUTOMATION_ENABLED');
+  const workerRole = get('WORKER_ROLE');
+  if (workerRole !== undefined && !['all', 'ingest', 'signal', 'compute'].includes(workerRole.toLowerCase())) errors.push('WORKER_ROLE must be "all", "ingest", "signal", or "compute".');
   for (const n of ['DEXSCREENER_BASE_URL', 'GECKOTERMINAL_BASE_URL', 'AI_BASE_URL']) needUrl(n, ['http:', 'https:'], false, 'http:// or https://');
 
   const rpc = needUrl('HELIUS_RPC_URL', ['http:', 'https:'], false, 'http:// or https://');

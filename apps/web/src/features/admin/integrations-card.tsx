@@ -9,15 +9,17 @@ import type {AdminApi} from './api';
 import type {Integrations} from './contracts';
 import './integrations-card.css';
 
-type Form={telegramEnabled:boolean;chatId:string;healthChatId:string;botToken:string;maxAgeMin:string;maxPerRun:string;sendDelayMs:string;allowUnknownSafety:boolean;tregEnabled:boolean;tregToken:string;tregOrg:string;wyntraxEnabled:boolean;wyntraxApiUrl:string;wyntraxApiKey:string;wyntraxCreatorId:string;coingeckoEnabled:boolean;coingeckoApiKey:string;coingeckoBaseUrl:string;coingeckoMinIntervalMs:string;coingeckoMaxInfoCalls:string};
+type Form={telegramEnabled:boolean;chatId:string;healthChatId:string;botToken:string;maxAgeMin:string;maxPerRun:string;sendDelayMs:string;allowUnknownSafety:boolean;tregEnabled:boolean;tregToken:string;tregOrg:string;wyntraxEnabled:boolean;wyntraxApiUrl:string;wyntraxApiKey:string;wyntraxCreatorId:string;coingeckoEnabled:boolean;coingeckoApiKey:string;coingeckoBaseUrl:string;coingeckoMinIntervalMs:string;coingeckoMaxInfoCalls:string;aiApiKey:string;aiBaseUrl:string;aiRequestStyle:'standard'|'bare'|'full'};
 
 const DEFAULT_WYNTRAX={enabled:{value:false,source:'default' as const},apiUrl:{value:'https://wyntrax.xyz',source:'default' as const},apiKey:{configured:false,source:'default' as const},creatorId:{value:null,source:'default' as const}};
 const DEFAULT_COINGECKO={enabled:{value:false,source:'default' as const},apiKey:{configured:false,source:'default' as const},baseUrl:{value:'https://pro-api.coingecko.com/api/v3/onchain',source:'default' as const},minIntervalMs:{value:1200,source:'default' as const},maxInfoCallsPerRun:{value:40,source:'default' as const}};
+const DEFAULT_AI={apiKey:{configured:false,source:'default' as const},baseUrl:{value:'https://api.vikey.ai/v1',source:'default' as const},requestStyle:{value:'standard' as const,source:'default' as const}};
 const text=(value:string|null)=>value??'';
 const number=(value:number)=>String(value);
 const fromView=(view:Integrations):Form=>{
   const wx=view.wyntrax??DEFAULT_WYNTRAX;
   const cg=view.coingecko??DEFAULT_COINGECKO;
+  const ai=view.ai??DEFAULT_AI;
   return {
     telegramEnabled:view.telegram.enabled.value,
     chatId:text(view.telegram.chatId.value),
@@ -39,6 +41,9 @@ const fromView=(view:Integrations):Form=>{
     coingeckoBaseUrl:text(cg.baseUrl.value),
     coingeckoMinIntervalMs:number(cg.minIntervalMs.value),
     coingeckoMaxInfoCalls:number(cg.maxInfoCallsPerRun.value),
+    aiApiKey:'',
+    aiBaseUrl:text(ai.baseUrl.value),
+    aiRequestStyle:ai.requestStyle.value,
   };
 };
 const digits=(value:string)=>value.trim()&&/^\d+$/.test(value.trim())?Number(value.trim()):NaN;
@@ -80,6 +85,10 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
     if(form.coingeckoBaseUrl.trim()!==text(cg.baseUrl.value))payload['integrations.coingecko.base_url']=form.coingeckoBaseUrl.trim();
     if(form.coingeckoMinIntervalMs!==number(cg.minIntervalMs.value))payload['integrations.coingecko.min_interval_ms']=digits(form.coingeckoMinIntervalMs);
     if(form.coingeckoMaxInfoCalls!==number(cg.maxInfoCallsPerRun.value))payload['integrations.coingecko.max_info_calls_per_run']=digits(form.coingeckoMaxInfoCalls);
+    const ai=baseline.ai??DEFAULT_AI;
+    if(form.aiApiKey.trim())payload['integrations.ai.api_key']=form.aiApiKey.trim();
+    if(form.aiBaseUrl.trim()!==text(ai.baseUrl.value))payload['integrations.ai.base_url']=form.aiBaseUrl.trim();
+    if(form.aiRequestStyle!==ai.requestStyle.value)payload['integrations.ai.request_style']=form.aiRequestStyle;
     return payload;
   };
   const payload=changedPayload();
@@ -92,6 +101,7 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
   const tokenAvailable=!!form.botToken.trim()||baseline.telegram.botToken.configured;
   const test=useMutation({mutationFn:()=>api.testTelegram(form.chatId.trim()||undefined,form.botToken.trim()||undefined)});
   const cgState=baseline.coingecko??DEFAULT_COINGECKO;
+  const aiState=baseline.ai??DEFAULT_AI;
   const cgKeyAvailable=!!form.coingeckoApiKey.trim()||cgState.apiKey.configured;
   const cgTest=useMutation({mutationFn:()=>api.testCoinGecko(form.coingeckoApiKey.trim()||undefined,form.coingeckoBaseUrl.trim()||undefined)});
   const error=(e:unknown)=>{
@@ -142,6 +152,11 @@ export function IntegrationsForm({api,initial}:{api:AdminApi;initial:Integration
       <div className="admin-field"><label htmlFor="integration-cg-max-calls">{t('coingeckoMaxInfoCalls')}</label><input id="integration-cg-max-calls" inputMode="numeric" value={form.coingeckoMaxInfoCalls} onChange={event=>set('coingeckoMaxInfoCalls',event.target.value.trim())}/><small>{t('coingeckoMaxInfoCallsHelp')}</small></div>
       <div className="admin-actions"><button type="button" className="research-control" disabled={!cgKeyAvailable||cgTest.isPending||save.isPending} onClick={()=>cgTest.mutate()}>{t('coingeckoTest')}</button></div>
       {cgTest.isSuccess&&<p role="status" className="admin-ok">{t('coingeckoTested',{latencyMs:cgTest.data.latencyMs,pools:cgTest.data.pools})}</p>}{cgTest.isError&&<p role="alert" className="admin-bad">{error(cgTest.error)}</p>}
+    </fieldset>
+    <fieldset className="integrations-group"><legend><b>{t('ai')}</b></legend><small>{t('aiHelp')}</small>
+      <div className="admin-field"><label htmlFor="integration-ai-key">{t('aiApiKey')}</label><input id="integration-ai-key" type="password" autoComplete="off" spellCheck={false} maxLength={300} value={form.aiApiKey} placeholder={aiState.apiKey.configured?t('aiKeySaved'):t('aiKeyMissing')} onChange={event=>set('aiApiKey',event.target.value)}/><small>{t('aiApiKeyHelp')} · {t('current')}: {aiState.apiKey.configured?t('configured'):t('notConfigured')} ({source(aiState.apiKey.source)})</small></div>
+      <div className="admin-field"><label htmlFor="integration-ai-url">{t('aiBaseUrl')}</label><input id="integration-ai-url" maxLength={500} placeholder="https://api.vikey.ai/v1" value={form.aiBaseUrl} onChange={event=>set('aiBaseUrl',event.target.value.trim())}/><small>{t('aiBaseUrlHelp')} · {t('source')}: {source(aiState.baseUrl.source)}</small></div>
+      <div className="admin-field"><label htmlFor="integration-ai-style">{t('aiRequestStyle')}</label><select id="integration-ai-style" value={form.aiRequestStyle} onChange={event=>set('aiRequestStyle',event.target.value as 'standard'|'bare'|'full')}><option value="standard">{t('aiStyleStandard')}</option><option value="bare">{t('aiStyleBare')}</option><option value="full">{t('aiStyleFull')}</option></select><small>{t('aiRequestStyleHelp')} · {t('source')}: {source(aiState.requestStyle.source)}</small></div>
     </fieldset>
     <div className="admin-field"><label htmlFor="integration-reason">{t('reason')}</label><input id="integration-reason" maxLength={300} required value={reason} onChange={event=>{save.reset();setReason(event.target.value);}}/></div>
     <div className="admin-actions"><button type="submit" className="research-control admin-primary" disabled={!valid||save.isPending}>{t('save')}</button></div>

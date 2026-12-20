@@ -12,7 +12,8 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 const fixture=vi.hoisted(()=>({positions:[] as unknown[],trades:[] as unknown[],nextCursor:null as string|null,performance:null as unknown,equity:null as unknown,wallets:[] as unknown[],balances:null as unknown,downloadError:false,paths:[] as string[],download:vi.fn<(path:string)=>Promise<string>>()}));
 vi.mock('@/i18n/navigation',()=>({useRouter:()=>({push:vi.fn()}),Link:({href,children}:{href:string;children:ReactNode})=><a href={href}>{children}</a>}));
 vi.mock('./session',()=>({
- useResearch:()=>({download:fixture.download}),
+ hasFeature:()=>false,
+ useResearch:()=>({access:{features:{}},download:fixture.download}),
  useResearchQuery:(path:string)=>{
   fixture.paths.push(path);
   const result={isPending:false,isError:false,isFetching:false,refetch:vi.fn()};

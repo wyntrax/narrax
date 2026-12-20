@@ -43,10 +43,10 @@ const useCopy = () => investigationCopy[useLocale() === 'id' ? 'id' : 'en'];
 const amount = (value: string | null, c: InvestigationCopy) => <span className="investigation-amount">{value ?? c.unknown}</span>;
 const fmtDuration = (sec: number) => sec < 60 ? `${sec}s` : sec < 3600 ? `${Math.round(sec / 60)}m` : `${(sec / 3600).toFixed(1)}h`;
 
-export function InvestigationPage({ mint = '' }: { mint?: string }) {
+export function InvestigationPage({ mint = '', embedded = false }: { mint?: string; embedded?: boolean }) {
   const { access } = useResearch();
   if (!hasFeature(access, 'research.smart_money_investigation')) return <Locked tier={access.features['research.smart_money_investigation']?.requiredTier ?? 'PRO'} />;
-  return <InvestigationDesk key={mint} mint={mint} />;
+  return <InvestigationDesk key={mint} mint={mint} embedded={embedded} />;
 }
 
 function InvestigationSuiteBar() {
@@ -159,7 +159,7 @@ function EmptyInvestigationLaunchpad({ onSelect }: { onSelect: (mint: string) =>
   );
 }
 
-function InvestigationDesk({ mint }: { mint: string }) {
+function InvestigationDesk({ mint, embedded = false }: { mint: string; embedded?: boolean }) {
   const c = useCopy(), router = useRouter();
   const [input, setInput] = useState(mint), [invalid, setInvalid] = useState(!!mint && !isSolanaAddress(mint));
   const [window, setWindow] = useState<'24h' | '7d'>('24h'), [revision, setRevision] = useState(0);
@@ -168,57 +168,72 @@ function InvestigationDesk({ mint }: { mint: string }) {
     setInvalid(false);
     router.push(`/app/investigation/${encodeURIComponent(target)}`);
   };
+  const embeddedToken = embedded && isSolanaAddress(mint);
   return (
     <div className="investigation-page">
-      <InvestigationSuiteBar />
-      <PageHeading title={c.title} body={c.body} />
+      {!embedded && <InvestigationSuiteBar />}
+      {!embedded && <PageHeading title={c.title} body={c.body} />}
 
-      <div className="investigation-command-card">
-        <form
-          className="investigation-form"
-          onSubmit={e => {
-            e.preventDefault();
-            const value = input.trim();
-            if (!isSolanaAddress(value)) { setInvalid(true); return; }
-            setInvalid(false);
-            if (value === mint) setRevision(v => v + 1);
-            else router.push(`/app/investigation/${encodeURIComponent(value)}`);
-          }}
-        >
-          <div className="investigation-mint-field">
-            <label htmlFor="investigation-mint">{c.mint}</label>
-            <input
-              id="investigation-mint"
-              value={input}
-              onChange={e => { setInput(e.target.value); setInvalid(false); }}
-              placeholder={c.mintPlaceholder}
-              maxLength={44}
-              autoCapitalize="none"
-              spellCheck={false}
-              aria-invalid={invalid}
-              aria-describedby={invalid ? 'investigation-input-error' : undefined}
-            />
-          </div>
-          <div className="investigation-window-field">
-            <label htmlFor="investigation-window">{c.window}</label>
+      {embeddedToken ? (
+        <div className="research-filters" style={{ marginBottom: 14 }}>
+          <label htmlFor="investigation-window">{c.window}
             <select id="investigation-window" value={window} onChange={e => setWindow(e.target.value as '24h' | '7d')}>
               <option value="24h">{c.day}</option>
               <option value="7d">{c.week}</option>
             </select>
-          </div>
-          <button className="button button-primary investigation-submit-btn" type="submit">
-            <Search size={15} aria-hidden="true" />
-            <span>{c.open}</span>
+          </label>
+          <button type="button" className="research-control" onClick={() => setRevision(v => v + 1)}>
+            <RefreshCw size={14} aria-hidden="true" />
           </button>
-        </form>
-        <p className="investigation-lookup-note">{c.lookupScope}</p>
-        {invalid && (
-          <p id="investigation-input-error" className="investigation-error-banner" role="alert">
-            <AlertTriangle size={15} aria-hidden="true" />
-            <span>{c.invalid}</span>
-          </p>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="investigation-command-card">
+          <form
+            className="investigation-form"
+            onSubmit={e => {
+              e.preventDefault();
+              const value = input.trim();
+              if (!isSolanaAddress(value)) { setInvalid(true); return; }
+              setInvalid(false);
+              if (value === mint) setRevision(v => v + 1);
+              else router.push(`/app/investigation/${encodeURIComponent(value)}`);
+            }}
+          >
+            <div className="investigation-mint-field">
+              <label htmlFor="investigation-mint">{c.mint}</label>
+              <input
+                id="investigation-mint"
+                value={input}
+                onChange={e => { setInput(e.target.value); setInvalid(false); }}
+                placeholder={c.mintPlaceholder}
+                maxLength={44}
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-invalid={invalid}
+                aria-describedby={invalid ? 'investigation-input-error' : undefined}
+              />
+            </div>
+            <div className="investigation-window-field">
+              <label htmlFor="investigation-window">{c.window}</label>
+              <select id="investigation-window" value={window} onChange={e => setWindow(e.target.value as '24h' | '7d')}>
+                <option value="24h">{c.day}</option>
+                <option value="7d">{c.week}</option>
+              </select>
+            </div>
+            <button className="button button-primary investigation-submit-btn" type="submit">
+              <Search size={15} aria-hidden="true" />
+              <span>{c.open}</span>
+            </button>
+          </form>
+          <p className="investigation-lookup-note">{c.lookupScope}</p>
+          {invalid && (
+            <p id="investigation-input-error" className="investigation-error-banner" role="alert">
+              <AlertTriangle size={15} aria-hidden="true" />
+              <span>{c.invalid}</span>
+            </p>
+          )}
+        </div>
+      )}
 
       {isSolanaAddress(mint) ? (
         <InvestigationRead key={`${mint}:${window}:${revision}`} mint={mint} window={window} restart={() => setRevision(v => v + 1)} widen={() => setWindow('7d')} />

@@ -56,6 +56,9 @@ services:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
 
+  # Default single pipeline worker (WORKER_ROLE=all). To isolate CPU-heavy wallet recomputation from
+  # fast ingestion and Telegram delivery, replace this service with three services setting
+  # WORKER_ROLE=ingest, WORKER_ROLE=signal, and WORKER_ROLE=compute (disjoint Redis leases).
   worker:
     <<: *app
     command: ["npx", "tsx", "workers/pipeline/src/main.ts"]
@@ -64,7 +67,8 @@ services:
       redis: { condition: service_healthy }
 
   # Consumes the execution queue: paper fills, shadow logs, confirmations, and (B5a) dry runs. The pipeline worker does NOT.
-  # Without this service those orders wait in the queue. It cannot sign or send, and refuses to start if a signing variable is set.
+  # Without this service those orders wait in the queue. Automated fan-out is gated separately by AUTOMATION_ENABLED=false.
+  # It cannot sign or send, and refuses to start if a signing variable is set.
   executor:
     <<: *app
     command: ["npx", "tsx", "workers/executor/src/main.ts"]

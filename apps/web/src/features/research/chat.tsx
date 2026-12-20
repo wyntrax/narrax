@@ -16,13 +16,13 @@ const CHAT_ERRORS=['CHAT_UNAVAILABLE','CHAT_BUSY','CHAT_BUDGET_EXHAUSTED','CHAT_
  * Research assistant. It reads data and explains it; it cannot trade. Replies are plain text, never markup, and any
  * suggested setting change is only shown here: this screen has no way to apply one.
  */
-export function ChatPage(){
+export function ChatPage({embedded=false}:{embedded?:boolean}){
  const {access}=useResearch();
  const t=useTranslations('workspace');
- if(!hasFeature(access,'research.chat'))return <><PageHeading title={t('agent')} body={t('agentBody')}/><Locked tier={access.features['research.chat']?.requiredTier}/></>;
- return <ChatSession/>;
+ if(!hasFeature(access,'research.chat'))return <>{!embedded&&<PageHeading title={t('agent')} body={t('agentBody')}/>}<Locked tier={access.features['research.chat']?.requiredTier}/></>;
+ return <ChatSession embedded={embedded}/>;
 }
-function ChatSession(){
+function ChatSession({embedded=false}:{embedded?:boolean}){
  const locale=useLocale();
  const t=useTranslations('workspace'),{send}=useResearch(),[turns,setTurns]=useState<Turn[]>([]),[draft,setDraft]=useState(''),[copied,setCopied]=useState<number|null>(null),[copyError,setCopyError]=useState(false),conversation=useRef<string|undefined>(undefined),next=useRef(1),input=useRef<HTMLTextAreaElement>(null),latest=useRef<HTMLDivElement>(null),follow=useRef(true);
  useEffect(()=>{
@@ -41,7 +41,7 @@ function ChatSession(){
  const error=ask.error,code=error instanceof ApiError?error.code:'';
  const starters=[{key:'narratives',Icon:Layers3},{key:'wallets',Icon:Wallet},{key:'risk',Icon:ScanSearch}] as const;
  const copy=async(turn:Turn)=>{try{await navigator.clipboard.writeText(turn.text);setCopied(turn.id);setCopyError(false);}catch{setCopyError(true);}};
- return <div className="agent-page"><PageHeading title={t('agent')} body={t('agentBody')} actions={<button type="button" className="research-control" disabled={ask.isPending||(!turns.length&&!draft)} onClick={()=>{conversation.current=undefined;setTurns([]);setDraft('');setCopied(null);setCopyError(false);ask.reset();input.current?.focus();}}><Plus size={15} aria-hidden="true"/>{t('chNew')}</button>}/>
+ return <div className={embedded?'agent-page agent-embedded':'agent-page'}>{embedded?<div className="agent-drawer-toolbar"><button type="button" className="research-control" disabled={ask.isPending||(!turns.length&&!draft)} onClick={()=>{conversation.current=undefined;setTurns([]);setDraft('');setCopied(null);setCopyError(false);ask.reset();input.current?.focus();}}><Plus size={14} aria-hidden="true"/>{t('chNew')}</button></div>:<PageHeading title={t('agent')} body={t('agentBody')} actions={<button type="button" className="research-control" disabled={ask.isPending||(!turns.length&&!draft)} onClick={()=>{conversation.current=undefined;setTurns([]);setDraft('');setCopied(null);setCopyError(false);ask.reset();input.current?.focus();}}><Plus size={15} aria-hidden="true"/>{t('chNew')}</button>}/>}
   <div className="agent-safety"><ShieldCheck size={16} aria-hidden="true"/><span>{t('agentUi.researchOnly')}</span><span className="agent-safety-detail">{t('agentUi.noActions')}</span></div>
   {!turns.length&&<section className="agent-welcome" aria-labelledby="agent-welcome-title"><span className="agent-emblem"><Sparkles size={26} aria-hidden="true"/></span><p className="agent-eyebrow">{t('agentUi.eyebrow')}</p><h2 id="agent-welcome-title">{t('agentUi.welcome')}</h2><p className="agent-intro">{t('agentUi.welcomeBody')}</p>
    <div className="agent-starters">{starters.map(({key,Icon})=><button type="button" key={key} className="agent-starter" onClick={()=>{setDraft(t(`agentUi.prompts.${key}.question`));input.current?.focus();}}><Icon size={19} aria-hidden="true"/><strong>{t(`agentUi.prompts.${key}.title`)}</strong><span>{t(`agentUi.prompts.${key}.description`)}</span><span className="agent-starter-action">{t('agentUi.usePrompt')} <ArrowUp size={13} aria-hidden="true"/></span></button>)}</div>
@@ -55,9 +55,9 @@ function ChatSession(){
   <div role="status" className="sr-only">{copyError?t('agentUi.copyError'):copied!==null?t('agentUi.copied'):''}</div>
   <div className="agent-composer-wrap">{ask.isError&&<div className="agent-error">{code==='FEATURE_LOCKED'||!CHAT_ERRORS.includes(code)?<ResourceError error={error} retry={submit}/>:<p role="alert">{t(`chErrors.${code}`)}</p>}<p>{t('agentUi.draftRestored')}</p></div>}
    <form className="chat-form" onSubmit={e=>{e.preventDefault();submit();}}>
-    <label htmlFor="chat-input">{t('chInput')}</label>
-    <textarea ref={input} id="chat-input" rows={2} maxLength={MAX_CHARS} placeholder={t('agentUi.placeholder')} aria-describedby="agent-composer-help" value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)&&!e.nativeEvent.isComposing){e.preventDefault();submit();}}}/>
-    <div className="chat-actions"><small id="agent-composer-help">{t('agentUi.shortcut')}</small><div><small className={draft.length>=MAX_CHARS?'agent-limit':''}>{draft.length.toLocaleString(locale)} / {MAX_CHARS.toLocaleString(locale)}</small><button type="submit" className="research-control admin-primary" disabled={!draft.trim()||ask.isPending}><ArrowUp size={15} aria-hidden="true"/>{t(ask.isPending?'agentUi.sending':'chSend')}</button></div></div>
+    <label htmlFor={embedded?'chat-drawer-input':'chat-input'}>{t('chInput')}</label>
+    <textarea ref={input} id={embedded?'chat-drawer-input':'chat-input'} rows={2} maxLength={MAX_CHARS} placeholder={t('agentUi.placeholder')} aria-describedby={embedded?'agent-drawer-composer-help':'agent-composer-help'} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)&&!e.nativeEvent.isComposing){e.preventDefault();submit();}}}/>
+    <div className="chat-actions"><small id={embedded?'agent-drawer-composer-help':'agent-composer-help'}>{t('agentUi.shortcut')}</small><div><small className={draft.length>=MAX_CHARS?'agent-limit':''}>{draft.length.toLocaleString(locale)} / {MAX_CHARS.toLocaleString(locale)}</small><button type="submit" className="research-control admin-primary" disabled={!draft.trim()||ask.isPending}><ArrowUp size={15} aria-hidden="true"/>{t(ask.isPending?'agentUi.sending':'chSend')}</button></div></div>
    </form><p className="agent-disclaimer">{t('chNotice')}</p>
   </div>
  </div>;

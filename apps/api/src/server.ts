@@ -5,6 +5,7 @@ import { createEventStream } from '@narra/realtime';
 import { JupiterClient } from '@narra/solana';
 import { DexScreenerSource } from '@narra/market-data';
 import {
+  aiProviderFromSettings,
   coingeckoWalletSourceFromSettings,
   createHeliusRuntime,
   makeWalletEventStore,
@@ -30,7 +31,8 @@ const runtime = createRuntimeSettings(db);
 const store = makeWalletEventStore(db);
 
 const chatLlm = aiProviderFromEnv();
-if (!chatLlm) console.log('no AI provider configured: chat is off');
+const resolveChatLlm = () => aiProviderFromSettings(db).catch(() => chatLlm);
+if (!chatLlm) console.log('no AI provider in env (admin AI settings may still enable chat)');
 
 // An async function because this file runs as CommonJS under tsx, which has no top-level await.
 async function main() {
@@ -59,6 +61,7 @@ async function main() {
     runtime,
     wyntrax: { db, secret: process.env.WYNTRAX_WEBHOOK_SECRET || undefined, previousSecret: process.env.WYNTRAX_WEBHOOK_SECRET_PREVIOUS || undefined },
     chatLlm,
+    resolveChatLlm,
     // Quote-only provider. Manual paper routes can never enqueue, sign or send.
     paperQuotes:{getQuote:request=>paperQuoteClient.getQuote(request)},
     // One-token on-demand market quote. No wallet, signing or execution access.

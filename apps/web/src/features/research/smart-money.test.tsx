@@ -25,16 +25,17 @@ vi.mock('./session',async importOriginal=>({...await importOriginal<typeof impor
 }}));
 afterEach(()=>{cleanup();fixture.profile=null;fixture.hasTrade=false;fixture.paths=[];fixture.dirItem=null;fixture.flowItem=null;fixture.rankingsAllowed=true;fixture.admin=false;});
 function view(node:ReactNode){return render(<NextIntlClientProvider locale="en" messages={{workspace:messages}}>{node}</NextIntlClientProvider>);}
-it('locks rankings without fetching them and keeps the other tabs usable',async()=>{
+it('defaults non-PRO users to token flows and locks rankings without fetching them',async()=>{
  fixture.rankingsAllowed=false;view(<SmartMoneyPage/>);
- expect(screen.getByRole('tab',{name:/Rankings.*PRO/})).toHaveAttribute('aria-selected','true');
- expect(screen.getByText(messages.locked)).toBeVisible();
- expect(fixture.paths).toEqual([]);
- for(const [tab,path] of [['Wallet directory','smart-money/wallets'],['Token flows','smart-money/flows'],['Emerging wallets','smart-money/emerging']]){
+ expect(screen.getByRole('tab',{name:'Token flows'})).toHaveAttribute('aria-selected','true');
+ expect(fixture.paths.some(p=>p.startsWith('smart-money/flows'))).toBe(true);
+ expect(fixture.paths.some(p=>p.startsWith('smart-money/rankings'))).toBe(false);
+ for(const [tab,path] of [['Wallet directory','smart-money/wallets'],['Emerging wallets','smart-money/emerging']]){
   await userEvent.click(screen.getByRole('tab',{name:tab}));
   expect(fixture.paths.some(p=>p.startsWith(path!))).toBe(true);
  }
  await userEvent.click(screen.getByRole('tab',{name:/Rankings.*PRO/}));
+ expect(screen.getByText(messages.locked)).toBeVisible();
  expect(fixture.paths.some(p=>p.startsWith('smart-money/rankings'))).toBe(false);
 });
 it('honors admin ranking access',()=>{
