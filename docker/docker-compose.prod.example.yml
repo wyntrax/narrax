@@ -67,11 +67,10 @@ services:
       redis: { condition: service_healthy }
 
   # Consumes the execution queue: paper fills, shadow logs, confirmations, and (B5a) dry runs. The pipeline worker does NOT.
-  # Disabled by default via profile; start with `--profile automation` only when AUTOMATION_ENABLED=true.
+  # Without this service those orders wait in the queue. Automated fan-out is gated separately by AUTOMATION_ENABLED=false.
   # It cannot sign or send, and refuses to start if a signing variable is set.
   executor:
     <<: *app
-    profiles: ["automation"]
     command: ["npx", "tsx", "workers/executor/src/main.ts"]
     depends_on:
       migrate: { condition: service_completed_successfully }

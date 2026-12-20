@@ -21,7 +21,7 @@ test('opportunities are thesis cards rather than another token screener',async({
  await expect(page.locator('.idea-board')).toBeVisible();await expect(page.getByRole('link',{name:'Open token screener'})).toBeVisible();
  await expect(page.getByLabel('Market cap range')).toHaveCount(0);expect(requests.some(p=>p.startsWith('/v1/tokens?'))).toBe(false);
  await page.getByRole('button',{name:'Review this idea'}).click();await expect(page.getByRole('heading',{name:'Current market check'})).toBeVisible();await expect(page.locator('.score-breakdown')).toBeVisible();
- await page.getByRole('button',{name:'Inspect analysis'}).click();await expect(page.getByText('Wait for more evidence.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Inspect analysis'})).toHaveAttribute('aria-expanded','true');await expect(page.getByText('Wait for more evidence.')).toBeVisible();
 });
 test('pending wallet profiles remain visible and open real detail/trade routes',async({page})=>{
  const requests=await researchApi(page,(path,url)=>path==='/v1/smart-money/wallets'?{body:{items:[wallet],nextCursor:null}}:path===`/v1/wallets/${token.mint}`?{body:detail}:path===`/v1/wallets/${token.mint}/trades`?{body:{items:url.searchParams.get('side')==='SELL'?[]:[{id:'tx1',at:observation.at,side:'BUY',amountSol:1.25,marketCapUsd:null,signature:'5'.repeat(88),token:{mint:token.mint,symbol:'ROBOT'}}],nextCursor:null}}:undefined);
