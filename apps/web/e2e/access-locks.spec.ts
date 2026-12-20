@@ -27,11 +27,11 @@ for(const width of [1440,390])for(const theme of ['dark','light'])test(`NONE fea
    const fg=luminance(style.color),bg=luminance(style.backgroundColor);return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
   });expect(contrast).toBeGreaterThanOrEqual(4.5);
   if(width===390)expect(await page.locator('.intelligence-bar').evaluate(node=>Array.from(node.querySelectorAll('span:not(.snapshot-label)')).every(item=>{const box=item.getBoundingClientRect();return box.left>=0&&box.right<=innerWidth;}))).toBe(true);
-  await expect(page.locator('.research-sidebar a[data-locked="true"]')).toHaveCount(4);
-  await expect(page.locator('.research-sidebar nav a')).toHaveCount(6);
+  await expect(page.locator('.research-sidebar a[data-locked="true"]')).toHaveCount(5);
+  await expect(page.locator('.research-sidebar nav a')).toHaveCount(8);
   await expect(page.locator('.research-bottom-nav a')).toHaveCount(5);
   for(const path of ['/app/investigation','/app/personal-radar','/app/theses','/app/briefing'])await expect(page.locator(`.research-sidebar a[href="/en${path}"],.research-sidebar a[href="${path}"]`)).toHaveCount(0);
- for(const path of ['/app/portfolio','/app/settings'])await expect(page.locator(`.research-sidebar a[href="/en${path}"],.research-sidebar a[href="${path}"]`)).not.toHaveAttribute('data-locked');
+ for(const path of ['/app/trade','/app/portfolio','/app/settings'])await expect(page.locator(`.research-sidebar a[href="/en${path}"],.research-sidebar a[href="${path}"]`)).not.toHaveAttribute('data-locked');
  await expect(page.locator('.research-tools a[href="/en/app/alerts"],.research-tools a[href="/app/alerts"]')).not.toHaveAttribute('data-locked');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);
