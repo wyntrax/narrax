@@ -121,3 +121,15 @@ it('does not fail a market run for optional enrichment errors',async()=>{
  expect(result.collectors.find(c=>c.stage==='market')?.state).toBe('OK');
  expect(result.issues).toContain('ENRICHMENT_DEGRADED');
 });
+it('marks automation fan-out queues disabled when AUTOMATION_ENABLED is false and resolves async AI status',async()=>{
+ const {db}=database();
+ const result=await dataHealth(db,{
+  automationEnabled:false,
+  aiProviderConfigured:async()=>true,
+  queueCounts:async()=>({'entry-fan-out':{waiting:0,active:0,failed:0,delayed:0,consumers:0},'exit-fan-out':{waiting:0,active:0,failed:0,delayed:0,consumers:0}}),
+ },now);
+ expect(result.queues.find(q=>q.name==='entry-fan-out')?.state).toBe('DISABLED');
+ expect(result.queues.find(q=>q.name==='exit-fan-out')?.state).toBe('DISABLED');
+ expect(result.issues).not.toContain('WORKER_MISSING');
+ expect(result.analysis.providerConfigured).toBe(true);
+});

@@ -10,7 +10,7 @@ const COINGECKO_SETTING_KEYS=INTEGRATION_SETTING_KEYS.filter(k=>k.startsWith('in
 const Receipt=z.object({at:z.string().datetime(),items:z.number().int().positive(),parsed:z.number().int().nonnegative(),queued:z.number().int().nonnegative(),skipped:z.number().int().nonnegative()});
 const Sync=z.object({at:z.string().datetime(),action:z.string(),webhookActive:z.boolean().nullable(),desired:z.number().int().nonnegative(),error:z.string().optional()});
 const Progress=z.object({checkedAt:z.string().datetime(),closedTrades:z.number().nonnegative(),observedTrades:z.number().nonnegative(),status:z.enum(['READY','INSUFFICIENT_HISTORY'])});
-export interface HealthPorts {queueCounts?:()=>Promise<Record<string,QueueCounts>>;queueHealth?:()=>Promise<Record<string,QueueHealth>>;marketDataEnabled?:boolean;/** A boolean, or a live reader after an admin credential change. */webhookConfigured?:boolean|(()=>Promise<boolean>);aiProviderConfigured?:boolean}
+export interface HealthPorts {queueCounts?:()=>Promise<Record<string,QueueCounts>>;queueHealth?:()=>Promise<Record<string,QueueHealth>>;marketDataEnabled?:boolean;automationEnabled?:boolean;/** A boolean, or a live reader after an admin credential change. */webhookConfigured?:boolean|(()=>Promise<boolean>);/** A boolean, or a live reader after an admin AI credential change. */aiProviderConfigured?:boolean|(()=>Promise<boolean>)}
 // Every queue, not only the ones that had a worker bug. A queue that is missing from
 // this table is invisible, so derive it from the single queue-name registry.
 const QUEUES=Object.values(QUEUE_NAMES);
@@ -49,7 +49,9 @@ export async function dataHealth(db:PrismaClient,ports:HealthPorts,now:Date){
  // or unsupported tokens and made coverage look broken when collection was healthy.
  const socialIds=await readSocialPriority(db,now);
  const webhookConfigured=typeof ports.webhookConfigured==='function'?await ports.webhookConfigured():ports.webhookConfigured;
+ const aiProviderConfigured=typeof ports.aiProviderConfigured==='function'?await ports.aiProviderConfigured():ports.aiProviderConfigured;
  const marketScope:Prisma.TokenWhereInput={blacklisted:false,OR:[{narratives:{some:{narrative:{stage:{not:'DEAD'}}}}},{id:{in:socialIds}}]};
+ const queryStarted=Date.now();
  const [settings,wallets,walletCount,profileCount,lastTrade,trades30d,tokenCount,tokens,unknownNames,candidateCount,belowThreshold,expiredCount,cfg,aiOn,used]=await Promise.all([
   db.systemSetting.findMany({where:{key:{in:['health.walletWebhook.receipt','wallets.syncStatus',...COINGECKO_SETTING_KEYS]}}}),
   db.trackedWallet.findMany({where:{active:true},take:SCAN_LIMIT,orderBy:{id:'asc'},select:{id:true}}),
@@ -64,6 +66,7 @@ export async function dataHealth(db:PrismaClient,ports:HealthPorts,now:Date){
   db.opportunity.count({where:{createdAt:{lt:recent},analyses:{none:{}}}}),
   loadAiConfig(db),aiEnabled(db),tokensUsedToday(db,now),
  ]);
+ const receiptCeiling=+now+Math.max(0,Date.now()-queryStarted);
  const [evidence,progress,history]=await Promise.all([
   marketEvidence(db,tokens.map(t=>t.id)),
   db.systemSetting.findMany({where:{key:{in:wallets.map(w=>`wallet.intelligence.${w.id}`)}}}),
@@ -72,8 +75,8 @@ export async function dataHealth(db:PrismaClient,ports:HealthPorts,now:Date){
  const receipt=Receipt.safeParse(settings.find(s=>s.key==='health.walletWebhook.receipt')?.value);
  const sync=Sync.safeParse(settings.find(s=>s.key==='wallets.syncStatus')?.value);
  const computation=progress.flatMap(p=>{const parsed=Progress.safeParse(p.value);return parsed.success?[parsed.data]:[];});
- const validReceipt=receipt.success&&Date.parse(receipt.data.at)<=+now?receipt.data:null;
- const validSync=sync.success&&Date.parse(sync.data.at)<=+now?sync.data:null;
+ const validReceipt=receipt.success&&Date.parse(receipt.data.at)<=receiptCeiling?receipt.data:null;
+ const validSync=sync.success&&Date.parse(sync.data.at)<=receiptCeiling?sync.data:null;
  const lastComputation=computation.map(c=>c.checkedAt).filter(at=>Date.parse(at)<=+now).sort().at(-1)??null;
   const market={scanned:tokens.length,total:tokenCount,capped:tokenCount>tokens.length,fresh:0,stale:0,future:0,unverified:0,withStoredArtwork:0,withoutStoredArtwork:0,lastAt:null as string|null};
   for(const token of tokens){
@@ -90,7 +93,7 @@ export async function dataHealth(db:PrismaClient,ports:HealthPorts,now:Date){
  const staleNames:string[]=[];
  const queues=QUEUES.map(name=>{
   const count=counts?.[name]??null,run=runs?.[name]??null;
-  const enabled=name==='wallet-events'?webhookConfigured!==false:name==='market-data'?ports.marketDataEnabled!==false:name==='ai-analysis'?aiOn&&ports.aiProviderConfigured!==false:name==='wallet-sync'?webhookConfigured!==false:true;
+  const enabled=name==='wallet-events'?webhookConfigured!==false:name==='market-data'?ports.marketDataEnabled!==false:name==='ai-analysis'?aiOn&&aiProviderConfigured!==false:name==='wallet-sync'?webhookConfigured!==false:(name==='entry-fan-out'||name==='exit-fan-out')?ports.automationEnabled!==false:true;
    // Retained failed jobs are history. Only a failure inside this window describes current health.
    const failedMs=run?.lastFailedAt?Date.parse(run.lastFailedAt):NaN,recentFailure=Number.isFinite(failedMs)&&failedMs<=+now&&+now-failedMs<=60*60_000;
    // A scheduled queue must complete within its expected interval. wallet-events is
@@ -129,7 +132,7 @@ export async function dataHealth(db:PrismaClient,ports:HealthPorts,now:Date){
  if(ports.marketDataEnabled!==false&&queues.some(q=>q.lastRun?.enrichmentErrors))issues.push('ENRICHMENT_DEGRADED');
  if(unknownNames)issues.push('TOKEN_NAMES_MISSING');
  if([cfg.fastModel,cfg.reasoningModel].some(model=>!model.trim()||['gpt-6-luna','gpt-6-sol'].includes(model.trim())))issues.push('AI_MODEL_PLACEHOLDER');
- if(!aiOn)issues.push('AI_DISABLED');else if(ports.aiProviderConfigured===false)issues.push('AI_NOT_CONFIGURED');else if(used>=cfg.tokenBudget)issues.push('ANALYSIS_BUDGET_EXHAUSTED');
+ if(!aiOn)issues.push('AI_DISABLED');else if(aiProviderConfigured===false)issues.push('AI_NOT_CONFIGURED');else if(used>=cfg.tokenBudget)issues.push('ANALYSIS_BUDGET_EXHAUSTED');
   const coverage=await researchCoverage(db,now);
    const resolutionCollectors=(['market','social','narrative'] as const).map(stage=>{
    const recorded=coverage?.stages.find(s=>s.stage===stage),latest=recorded?.latest??null;
@@ -154,6 +157,6 @@ export async function dataHealth(db:PrismaClient,ports:HealthPorts,now:Date){
   webhook:{configured:webhookConfigured??null,lastReceipt:validReceipt,sync:validSync?{at:validSync.at,action:validSync.action,active:validSync.webhookActive,desired:validSync.desired,hasError:!!validSync.error}:null},
   wallets:{tracked:walletCount,profiles:profileCount,withoutProfile:walletCount-profileCount,trades30d,lastTradeAt:lastTrade?.at.toISOString()??null,lastComputedAt:lastComputation,scanned:wallets.length,capped:walletCount>wallets.length,missingComputations,staleComputations,historyCapped:history.filter(h=>typeof h.value==='object'&&h.value!==null&&!Array.isArray(h.value)&&h.value.capped===true).length},
   market:{...market,enabled:ports.marketDataEnabled!==false,unknownNames},
-  analysis:{enabled:aiOn,providerConfigured:ports.aiProviderConfigured??null,fastModel:cfg.fastModel,reasoningModel:cfg.reasoningModel,usedToday:used,budget:cfg.tokenBudget,recentCandidates:candidateCount,recentBelowThreshold:belowThreshold,olderUnanalyzed:expiredCount},
+  analysis:{enabled:aiOn,providerConfigured:aiProviderConfigured??null,fastModel:cfg.fastModel,reasoningModel:cfg.reasoningModel,usedToday:used,budget:cfg.tokenBudget,recentCandidates:candidateCount,recentBelowThreshold:belowThreshold,olderUnanalyzed:expiredCount},
  };
 }

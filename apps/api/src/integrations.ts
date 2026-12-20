@@ -1,7 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Prisma, PrismaClient } from '@narra/database';
+import { LlmError, OpenAiCompatibleProvider } from '@narra/ai';
 import {
+  AI_DEFAULT_BASE_URL,
+  AiApiKey,
+  AiBaseUrl,
+  AiRequestStyle,
   COINGECKO_ONCHAIN_DEFAULT_URL,
   CoinGeckoApiKey,
   CoinGeckoBaseUrl,
@@ -14,7 +19,7 @@ import {
   TelegramChatId,
   type IntegrationSettingKey,
 } from '@narra/shared';
-import { TelegramBotApiTransport, invalidateAiProviderCache, type TelegramSendResult } from '@narra/worker-pipeline';
+import { TelegramBotApiTransport, invalidateAiProviderCache, loadAiConfig, type TelegramSendResult } from '@narra/worker-pipeline';
 import { makeRequireAdmin, type AccountDeps } from './account';
 import { invalidateWyntraxCheckConfig } from './entitlements/wyntraxCheck';
 
@@ -26,6 +31,12 @@ const TestBody = z.object({
 const CoinGeckoTestBody = z.object({
   apiKey: CoinGeckoApiKey.optional(),
   baseUrl: CoinGeckoBaseUrl.optional(),
+}).strict();
+const AiTestBody = z.object({
+  apiKey: AiApiKey.optional(),
+  baseUrl: AiBaseUrl.optional(),
+  requestStyle: AiRequestStyle.optional(),
+  model: z.string().trim().min(1).max(80).optional(),
 }).strict();
 
 export type TelegramTestSender = (input: { chatId: string; token: string }, text: string) => Promise<TelegramSendResult>;
@@ -214,6 +225,38 @@ export function registerIntegrationRoutes(app: FastifyInstance, deps: Integratio
       return { ok: true, latencyMs, pools: json.data.length };
     } catch {
       return reply.code(502).send({ error: 'COINGECKO_TEST_FAILED', latencyMs: Date.now() - started });
+    }
+  });
+
+  // Probes the OpenAI-compatible AI provider using the entered values or effective saved settings.
+  // Never saves anything, never echoes the provider error body, and never returns the key.
+  app.post('/v1/admin/integrations/ai/test', testOpts, async (req, reply) => {
+    const body = AiTestBody.safeParse(req.body ?? {});
+    if (!body.success) return bad(reply);
+    const effective = effectiveIntegrations(await rows(), env).ai;
+    const apiKey = body.data.apiKey ?? effective.apiKey.value;
+    if (!apiKey) return bad(reply, 'AI_KEY_REQUIRED');
+    const baseUrl = (body.data.baseUrl || effective.baseUrl.value || AI_DEFAULT_BASE_URL).trim();
+    const requestStyle = body.data.requestStyle ?? effective.requestStyle.value;
+    const model = body.data.model ?? (await loadAiConfig(db)).fastModel;
+    const started = Date.now();
+    try {
+      const provider = new OpenAiCompatibleProvider({ apiKey, baseUrl, requestStyle, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
+      await provider.complete({
+        model,
+        system: 'You are a health check.',
+        user: 'Reply with OK.',
+        temperature: 0,
+        maxTokens: 16,
+        timeoutMs: 12_000,
+        sessionId: 'admin-ai-test',
+      });
+      const latencyMs = Date.now() - started;
+      await db.auditLog.create({ data: { userId: req.userId!, action: 'integration.ai_tested', detail: { baseUrl, model, latencyMs } } });
+      return { ok: true, latencyMs, model };
+    } catch (err) {
+      const detail = err instanceof LlmError ? err.message : 'Model request failed';
+      return reply.code(502).send({ error: 'AI_TEST_FAILED', detail, model, latencyMs: Date.now() - started });
     }
   });
 }

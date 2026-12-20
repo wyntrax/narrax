@@ -16,6 +16,7 @@ import {DataHealthCard} from './data-health-card';
 import {FeaturesCard} from './features-card';
 import {WalletResearchCard} from './wallet-research-card';
 import {IntegrationsCard} from './integrations-card';
+import {AiModelsCard} from './ai-models-card';
 import {HeliusCard} from './helius-card';
 
 const ERROR_KEYS = {
@@ -87,6 +88,7 @@ export function AdminPage() {
       <Tabs.Content className="admin-tab-panel" value="runtime">
         <HeliusCard api={api} queryKey={key('helius')}/>
         <IntegrationsCard api={api} queryKey={key('integrations')}/>
+        <AiModelsCard api={api} queryKey={key('ai-models')}/>
         <RuntimeCard api={api} queryKey={key('runtime')}/>
       </Tabs.Content>
     </Tabs.Root>

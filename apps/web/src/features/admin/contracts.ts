@@ -42,6 +42,26 @@ export const IntegrationsSchema=z.object({
   invalid:z.array(z.string()),
 });
 export type Integrations=z.infer<typeof IntegrationsSchema>;
+export const AiTestSchema=z.object({ok:z.literal(true),latencyMs:z.number(),model:z.string()});
+export const AiModelsConfigSchema=z.object({
+  fastModel:z.string().min(1).max(80),
+  reasoningModel:z.string().min(1).max(80),
+  judgeModel:z.string().min(1).max(80).nullable(),
+  temperature:z.number().min(0).max(1),
+  reasoningLevel:z.enum(['low','medium','high']),
+  confidenceThreshold:z.number().min(0.5).max(0.99),
+  tokenBudget:z.number().int().min(0).max(100_000_000),
+  maxTokensPerCall:z.number().int().min(200).max(8000),
+  chatTokenBudget:z.number().int().min(0).max(100_000_000),
+  chatTokensPerUserPerDay:z.number().int().min(0).max(10_000_000),
+  minOpportunityScoreForBuy:z.number().min(0).max(100),
+  maxSuggestedSizePct:z.number().min(0).max(100),
+  maxSlippageBps:z.number().int().min(0).max(1000),
+  maxPriceImpactPct:z.number().min(0).max(10),
+});
+export type AiModelsConfig=z.infer<typeof AiModelsConfigSchema>;
+export const AiModelsResponseSchema=z.object({config:AiModelsConfigSchema,enabled:z.boolean(),tokensUsedToday:z.number()});
+export type AiModelsResponse=z.infer<typeof AiModelsResponseSchema>;
 const SecretPool=z.object({configured:Count,source:SettingSource});
 const SourcedPlan=z.object({value:z.enum(['free','developer']),source:SettingSource});
 export const HeliusSchema=z.object({
