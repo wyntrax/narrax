@@ -30,7 +30,8 @@ import {
   refreshCoinGeckoTransfers,
   refreshCoinGeckoWalletTrades,
 } from './walletCoinGecko';
-import {refreshRadarHolders} from './holderFallback';
+import { refreshRadarHolders } from './holderFallback';
+import { scanMarketBreakouts } from './marketBreakout';
 import {deliverTelegramFeedHealth} from './telegramHealth';
 import { syncWyntraxHoldings } from './wyntraxHoldings';
 import { deliverWyntraxMembership } from './wyntraxMembership';
@@ -297,10 +298,17 @@ async function main(): Promise<void> {
       const holderBudget = settings.plan.value === 'developer' && !process.env.HOLDER_RPC_FALLBACK_PER_RUN
         ? { perRun: 8, deadlineMs: 30_000 }
         : undefined;
-      return JSON.stringify(await refreshMarketData(db, deps, undefined, {
+      const summary = await refreshMarketData(db, deps, undefined, {
         ...(deps.maxInfoCalls ? { maxInfoCalls: deps.maxInfoCalls } : {}),
         ...(holderBudget ? { holderFallback: holderBudget } : {}),
-      }));
+      });
+      let breakouts: unknown = null;
+      try {
+        breakouts = await scanMarketBreakouts(db);
+      } catch (e) {
+        console.warn(JSON.stringify({ msg: 'market_breakout_scan_failed', error: (e as Error).message.slice(0, 160) }));
+      }
+      return JSON.stringify({ ...summary, breakouts });
     }, { connection, concurrency: 1, lockDuration: 180_000 }) },
     // Radar-cohort holders need a 60-minute gate, but the market run is already close to its
     // 5-minute schedule. Refresh a few cohort tokens a minute instead of lengthening that run.

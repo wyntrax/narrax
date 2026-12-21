@@ -15,7 +15,7 @@ import {TokenIdentity} from './token-identity';
 const ReadSchema=z.object({id:z.string(),read:z.boolean()});
 const CATEGORIES=[
  {id:'ALL',label:'All'},
- {id:'RADAR',label:'Early Radar',match:(k:string)=>k.startsWith('EARLY_RADAR_')},
+ {id:'RADAR',label:'Early Radar',match:(k:string)=>k.startsWith('EARLY_RADAR_')||k==='MARKET_BREAKOUT'},
  {id:'AI',label:'AI & Divergence',match:(k:string)=>k==='AI_BUY'||k==='HIGH_ATTENTION_PRICE_DIVERGENCE'},
  {id:'NARRATIVE',label:'Narratives',match:(k:string)=>k.startsWith('NARRATIVE_')},
  {id:'POSITION',label:'Positions',match:(k:string)=>k==='POSITION_SIGNAL'||k==='CONFIRMATION_REQUIRED'},
