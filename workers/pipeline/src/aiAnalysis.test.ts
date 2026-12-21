@@ -193,7 +193,7 @@ describe('runAiAnalysis candidate filtering & freshness sorting', () => {
     });
   });
 
-  it('skips stablecoins, >$100M mega-caps, and unchanged repeat WATCH within 6h unless score jumps >= 10', async () => {
+  it('skips stablecoins, >$2B mega-caps, and unchanged repeat WATCH within 3h unless score jumps >= 5', async () => {
     const analyzedIds: string[] = [];
     const db = {
       systemSetting: { findUnique: async () => null, findMany: async () => [] },
@@ -211,7 +211,7 @@ describe('runAiAnalysis candidate filtering & freshness sorting', () => {
       opportunity: {
         findMany: vi.fn(async () => [
           { id: 'opp-usdc', tokenId: 'tok-usdc', score: 70, token: { mint: TRADEABILITY_USDC_MINT, metrics: [{ at: now, marketCapUsd: '50000000' }] } },
-          { id: 'opp-mega', tokenId: 'tok-mega', score: 68, token: { mint: 'MegaMint11111111111111111111111111111111111', metrics: [{ at: now, marketCapUsd: '500000000' }] } },
+          { id: 'opp-mega', tokenId: 'tok-mega', score: 68, token: { mint: 'MegaMint11111111111111111111111111111111111', metrics: [{ at: now, marketCapUsd: '3000000000' }] } },
           { id: 'opp-repeat', tokenId: 'tok-repeat', score: 62, token: { mint: 'RepMint111111111111111111111111111111111111', metrics: [{ at: now, marketCapUsd: '500000' }] } },
           { id: 'opp-jump', tokenId: 'tok-jump', score: 66, token: { mint: 'JumpMint11111111111111111111111111111111111', metrics: [{ at: now, marketCapUsd: '500000' }] } },
         ]),
