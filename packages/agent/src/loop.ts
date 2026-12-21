@@ -57,6 +57,7 @@ export async function runAgent(i: AgentRunInput): Promise<AgentRunResult> {
   const remaining = () => deadline == null ? undefined : Math.max(0, deadline - Date.now());
   const timedOut = () => deadline != null && Date.now() >= deadline;
   const timeoutResult = (): AgentRunResult => ({ ...out, text: FALLBACK.timeout, stopReason: 'timeout' });
+  const deadlineError = new Error('deadline');
   const withBudget = async <T>(work: Promise<T>): Promise<T> => {
     const left = remaining();
     if (left == null) return work;
@@ -64,7 +65,7 @@ export async function runAgent(i: AgentRunInput): Promise<AgentRunResult> {
     try {
       return await Promise.race([
         work,
-        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('deadline')), Math.max(1, left)); }),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(deadlineError), Math.max(1, left)); }),
       ]);
     } finally {
       if (timer !== null) clearTimeout(timer);
@@ -109,7 +110,8 @@ export async function runAgent(i: AgentRunInput): Promise<AgentRunResult> {
       if (r.proposal) out.proposals.push(r.proposal);
       const entry = { tool: tool.name, ok: true, facts: r.facts, ...(r.untrusted?.length ? { untrusted: r.untrusted } : {}) };
       results.push(JSON.stringify(entry).length > AGENT_LIMITS.maxToolResultChars ? { tool: tool.name, ok: false, error: 'result_too_large' } : entry);
-    } catch {
+    } catch (e) {
+      if (e === deadlineError || timedOut()) return timeoutResult();
       results.push({ tool: tool.name, ok: false, error: 'tool_failed' }); // the error text can hold query details, so the model never sees it
     }
     if (timedOut()) return timeoutResult();
