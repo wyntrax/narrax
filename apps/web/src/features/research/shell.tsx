@@ -22,13 +22,21 @@ import './research-pages.css';
 const coreNav=[
  {href:'/app',key:'overview',icon:LayoutDashboard},
  {href:'/app/radar',key:'radar',icon:Radar},
+ {href:'/app/opportunities',key:'opportunities',icon:Orbit},
  {href:'/app/tokens',key:'tokens',icon:Coins},
+ {href:'/app/trade',key:'trade',icon:ArrowDownUp},
  {href:'/app/smart-money',key:'smartMoney',icon:Wallet},
  {href:'/app/portfolio',key:'portfolio',icon:Briefcase},
  {href:'/app/settings',key:'settings',icon:Settings},
 ] as const;
 
-const mobileNav=coreNav.slice(0,5);
+const mobileNav=[
+ coreNav[0],
+ coreNav[1],
+ coreNav[3],
+ coreNav[5],
+ coreNav[6],
+] as const;
 
 const commandRoutes=[
  {href:'/app',key:'overview',icon:LayoutDashboard},
@@ -85,9 +93,9 @@ export function ResearchShell({children,theme}:{children:ReactNode;theme:string}
   const isCurrent=(href:string,key:string)=>(href==='/app'?pathname===href:pathname.startsWith(href))
    ||(key==='radar'&&pathname.startsWith('/app/narratives/'))
    ||(key==='overview'&&pathname.startsWith('/app/briefing'))
-   ||(key==='tokens'&&(pathname.startsWith('/app/personal-radar')||pathname.startsWith('/app/opportunities')))
+   ||(key==='tokens'&&pathname.startsWith('/app/personal-radar'))
    ||(key==='smartMoney'&&pathname.startsWith('/app/investigation'))
-   ||(key==='portfolio'&&(pathname.startsWith('/app/theses')||pathname.startsWith('/app/trade')))
+   ||(key==='portfolio'&&pathname.startsWith('/app/theses'))
    ||(key==='settings'&&(pathname.startsWith('/app/alerts')||pathname.startsWith('/app/analytics')||pathname.startsWith('/app/backtests')||pathname.startsWith('/app/agent')));
 
   const renderLink=({href,key,icon:Icon}:typeof items[number],close=false,compact=false)=>{

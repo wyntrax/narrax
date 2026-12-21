@@ -4,7 +4,8 @@ import { normalizeTopic } from './normalize';
 import type { NarrativeProvider, RawMention, TrendingTopic } from './types';
 import { TREG_ENDPOINTS, TregError, type SocialPlatform, type TregCall } from './tregClient';
 
-export interface TregTopic { name: string; query: string; }
+export type TopicCadence = 'fast' | 'slow';
+export interface TregTopic { name: string; query: string; cadence?: TopicCadence; }
 export interface TregPage {
   mentions: RawMention[]; nextCursor: string | null; received: number; invalid: number; outsideWindow: number;
 }
@@ -52,28 +53,40 @@ export function parseTregPage(platform: SocialPlatform, value: unknown, since: D
 
 export class TregNarrativeProvider implements NarrativeProvider {
   readonly name: string;
-  private readonly topics: (TrendingTopic & { query: string })[];
+  private readonly topics: (TrendingTopic & { query: string; cadence: TopicCadence })[];
   private readonly runId: string;
+  private readonly intervalMs: number;
+  private readonly slowEveryCycles: number;
   constructor(private readonly opts: {
     platform: SocialPlatform; topics: TregTopic[]; call: TregCall; now?: Date; runId?: string;
-    maxPages?: number; pageSize?: number;
+    maxPages?: number; pageSize?: number; intervalMs?: number; slowEveryCycles?: number;
     onPage?: (stats: { platform: SocialPlatform; topic: string; page: number; received: number; accepted: number; invalid: number; outsideWindow: number }) => void;
   }) {
     if (!Object.hasOwn(TREG_ENDPOINTS, opts.platform)) throw new TregError('INVALID_TREG_PLATFORM');
     if (!Number.isInteger(opts.maxPages ?? 1) || (opts.maxPages ?? 1) < 1 || (opts.maxPages ?? 1) > 3) throw new TregError('INVALID_TREG_MAX_PAGES');
     if (!Number.isInteger(opts.pageSize ?? 20) || (opts.pageSize ?? 20) < 1 || (opts.pageSize ?? 20) > 50) throw new TregError('INVALID_TREG_PAGE_SIZE');
+    if (!Number.isInteger(opts.slowEveryCycles ?? 1) || (opts.slowEveryCycles ?? 1) < 1 || (opts.slowEveryCycles ?? 1) > 24) throw new TregError('INVALID_TREG_SLOW_MULTIPLIER');
     if (!opts.topics.length || opts.topics.length > 10) throw new TregError('INVALID_TREG_TOPICS');
     this.name = `treg:anyapi:${opts.platform}`;
     this.runId = opts.runId ?? randomUUID();
+    this.intervalMs = opts.intervalMs && Number.isFinite(opts.intervalMs) && opts.intervalMs >= 300_000 ? opts.intervalMs : 1_800_000;
+    this.slowEveryCycles = opts.slowEveryCycles ?? 1;
     this.topics = opts.topics.map(t => {
       const norm = normalizeTopic(t.name);
       if (!norm || !text(t.query, 300)) throw new TregError('INVALID_TREG_TOPIC');
-      return { name: norm.name, externalId: norm.slug, query: t.query.trim() };
+      if (t.cadence !== undefined && t.cadence !== 'fast' && t.cadence !== 'slow') throw new TregError('INVALID_TREG_TOPIC');
+      return { name: norm.name, externalId: norm.slug, query: t.query.trim(), cadence: t.cadence ?? 'fast' };
     });
     if (new Set(this.topics.map(t => t.externalId)).size !== this.topics.length) throw new TregError('DUPLICATE_TREG_TOPIC');
   }
   // The existing interface names these "trending"; here they are explicitly operator-selected watchlist topics.
-  async getTrendingTopics(): Promise<TrendingTopic[]> { return this.topics.map(({ name, externalId }) => ({ name, externalId })); }
+  // Fast topics run every cycle; slow topics run every `slowEveryCycles` intervals to cut provider spend without delaying viral topics.
+  async getTrendingTopics(): Promise<TrendingTopic[]> {
+    const now = this.opts.now ?? new Date();
+    const cycle = Math.floor(now.getTime() / this.intervalMs);
+    const includeSlow = this.slowEveryCycles <= 1 || cycle % this.slowEveryCycles === 0;
+    return this.topics.filter(t => includeSlow || t.cadence !== 'slow').map(({ name, externalId }) => ({ name, externalId }));
+  }
   async getTopicActivity(topic: TrendingTopic, since: Date): Promise<RawMention[]> {
     const config = this.topics.find(t => t.externalId === topic.externalId);
     if (!config) throw new TregError('UNKNOWN_TREG_TOPIC');

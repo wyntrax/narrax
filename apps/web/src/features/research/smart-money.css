@@ -1,6 +1,7 @@
 /* Tracked-wallet directory, leaderboard, and profile. Scoped to the smart-money feature. */
-.sm-page{--sm-pos:#4ade80;--sm-neg:#f87171;--sm-warn:#fbbf24;min-width:0;display:grid;gap:18px}
+.sm-page{--sm-pos:#4ade80;--sm-neg:#f87171;--sm-warn:#fbbf24;min-width:0;display:grid;gap:20px}
 :root[data-theme=light] .sm-page{--sm-pos:#166534;--sm-neg:#991b1b;--sm-warn:#854d0e}
+.sm-page>.research-heading{margin-bottom:0}
 .sm-tabs{min-width:0;display:grid;gap:16px}
 .sm-tab-list{display:inline-flex;flex-wrap:wrap;gap:6px;padding:5px;border:1px solid var(--bd);border-radius:12px;background:color-mix(in srgb,var(--bg) 70%,transparent);width:fit-content;max-width:100%}
 .sm-tab{flex:none;display:inline-flex;align-items:center;gap:6px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--tx2);padding:8px 14px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background .15s ease,color .15s ease,border-color .15s ease}
@@ -9,9 +10,15 @@
 .sm-tab .sm-chip{margin-inline-start:2px}
 .sm-tab:focus-visible,.sm-tab-panel:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .sm-tab-panel{min-width:0;display:grid;gap:16px}
+.sm-tab-panel>.research-section{margin:0;display:grid;gap:16px}
+.sm-tab-panel>.research-section>.section-title{margin-bottom:0}
+.sm-tab-panel>.research-section>.section-title h2{margin:0}
+.sm-tab-panel>.research-section>:is(p,.research-note,.research-notice,.research-filters,.research-search,.research-metrics,.market-results-bar,.research-pager){margin:0}
+.sm-tab-panel>:is(p,.research-note,.research-notice,.research-filters,.research-search,.research-metrics,.market-results-bar,.research-pager){margin:0}
 
 /* Filter panels & controls */
 .sm-filter-bar{display:grid;gap:12px;padding:14px 16px;border:1px solid var(--bd);border-radius:14px;background:var(--s1)}
+.sm-filter-bar :is(.research-search,.research-filters){margin:0}
 .sm-page .research-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
 .sm-page .research-filters label{display:grid;gap:5px;font-size:11px;color:var(--tx2)}
 .sm-page .research-filters select{min-height:34px;padding:6px 10px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:13px}
@@ -81,7 +88,9 @@
 .sm-equity-axis{fill:var(--tx2);font:10.5px/1 var(--font-workspace-mono),monospace;font-variant-numeric:tabular-nums}
 
 /* Instant wallet lookup & trending whales */
-.wl-panel,.wl-result,.wl-emerging,.wl-whales-block{display:grid;gap:14px;min-width:0}
+.wl-panel,.wl-result,.wl-emerging,.wl-whales-block{display:grid;gap:16px;min-width:0}
+.wl-panel :is(.research-search,.research-metrics,.research-note,.research-notice){margin:0}
+.wl-emerging>:is(p,.research-note,.research-notice){margin:0}
 .wl-whales-block h3{margin:0;font-size:15px}
 .wl-chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .wl-chips-label{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--tx2)}
@@ -93,5 +102,7 @@
 .wl-title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .wl-title-row h3{margin:0;font-size:18px}
 .wl-result .research-metrics{margin:0}
+.wl-result .ws-tab-list{margin:0 0 16px}
+.wl-result .ws-tab-panel{gap:16px}
 
 @media(max-width:900px){.sm-page .research-filters{align-items:stretch}.sm-evidence{font-size:11px}.sm-tab-list{width:100%}.sm-equity-main{font-size:20px}.sm-equity-stat{flex:1 1 90px}}
