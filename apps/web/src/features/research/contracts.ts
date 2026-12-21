@@ -25,9 +25,11 @@ export const NarrativeDetailSchema=NarrativeSchema.omit({tokenCount:true}).exten
 });
 export const OpportunitySmartMoneyWalletSchema=z.object({
   address:text,label:text.nullable(),score:nullable,netSol:number,lastTradeAt:date,
+  qualified:z.boolean().optional(),pnlSol:nullable.optional(),
 });
 export const OpportunitySmartMoneySchema=z.object({
   walletCount:z.number().int().nonnegative(),
+  qualifiedCount:z.number().int().nonnegative().optional(),
   netFlowSol:number,
   wallets:z.array(OpportunitySmartMoneyWalletSchema),
 });
