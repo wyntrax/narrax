@@ -11,11 +11,11 @@ const startOfUtcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUT
 export const AI_ANALYSIS_LIMITS = {
   /** Minimum Opportunity score for scheduled AI screening (BUY decisions still require AiConfig.minOpportunityScoreForBuy, default 60). */
   minScore: 35,
-  /** Skip mega-caps and stablecoins in scheduled Opportunity AI so Analytics focuses on actionable alpha. */
-  maxMarketCapUsd: 100_000_000,
-  /** Repeat cooldown for tokens whose latest decision was WATCH or IGNORE (6h), unless Opportunity score jumps >= 10 pts. */
-  repeatWatchCooldownMs: 6 * 3_600_000,
-  repeatScoreJumpBypass: 10,
+  /** Skip ultra-mega-caps while still analyzing high-scoring liquid tokens like PUMP; WSOL/USDC/USDT stay excluded below. */
+  maxMarketCapUsd: 2_000_000_000,
+  /** Repeat cooldown for tokens whose latest decision was WATCH or IGNORE (3h), unless Opportunity score jumps >= 5 pts. */
+  repeatWatchCooldownMs: 3 * 3_600_000,
+  repeatScoreJumpBypass: 5,
 } as const;
 
 export const EXCLUDED_ANALYSIS_MINTS = new Set([
@@ -164,9 +164,9 @@ export async function runAiAnalysis(db: PrismaClient, deps: AiAnalysisDeps, now:
       ...(opts.opportunityIds
         ? { id: { in: opts.opportunityIds } }
         : {
-            // 6h default window so newly enriched opportunities (whose price/holder evidence
+            // 12h default window so newly enriched opportunities (whose price/holder evidence
             // arrives after initial creation) are still picked up by scheduled AI analysis.
-            createdAt: { gte: new Date(now.getTime() - (opts.maxAgeMinutes ?? 360) * 60_000) },
+            createdAt: { gte: new Date(now.getTime() - (opts.maxAgeMinutes ?? 720) * 60_000) },
             token: { blacklisted: false, marketQuoteFailures: { lt: 2 }, metrics: { some: { priceUsd: { gt: 0 } } } },
           }),
       score: { gte: opts.minScore ?? AI_ANALYSIS_LIMITS.minScore }, analyses: { none: {} },

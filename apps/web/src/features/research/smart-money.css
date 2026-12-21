@@ -10,6 +10,7 @@
 .sm-tab .sm-chip{margin-inline-start:2px}
 .sm-tab:focus-visible,.sm-tab-panel:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .sm-tab-panel{min-width:0;display:grid;gap:16px}
+.sm-tab-panel[hidden],.sm-tab-panel[data-state=inactive]{display:none}
 .sm-tab-panel>.research-section{margin:0;display:grid;gap:16px}
 .sm-tab-panel>.research-section>.section-title{margin-bottom:0}
 .sm-tab-panel>.research-section>.section-title h2{margin:0}
