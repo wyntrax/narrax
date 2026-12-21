@@ -16,11 +16,12 @@ afterEach(()=>{cleanup();state.allowed=false;state.preview=false;state.stale=fal
 function view(){const child=vi.fn(()=> <p>Restricted child mounted</p>);const Child=child;render(<NextIntlClientProvider locale="en" messages={{workspace:messages,...site}}><ResearchShell theme="dark"><Child/></ResearchShell></NextIntlClientProvider>);return child;}
 it.each(['/app','/app/radar','/app/narratives/example','/app/tokens','/app/tokens/mint','/app/opportunities','/app/smart-money','/app/smart-money/address','/app/analytics','/app/backtests','/app/agent','/app/personal-radar','/app/theses','/app/briefing','/app/investigation','/app/investigation/mint'])('direct URL %s never mounts a denied page even with legacy rollout off',path=>{
  state.path=path;const child=view();expect(child).not.toHaveBeenCalled();expect(screen.getByText(messages.locked)).toBeVisible();
-  expect(document.querySelectorAll('.research-sidebar a[data-locked="true"]')).toHaveLength(4);
- expect(document.querySelectorAll('.research-sidebar nav a')).toHaveLength(6);
+  expect(document.querySelectorAll('.research-sidebar a[data-locked="true"]')).toHaveLength(5);
+ expect(document.querySelectorAll('.research-sidebar nav a')).toHaveLength(8);
  expect(document.querySelectorAll('.research-bottom-nav a')).toHaveLength(5);
+ expect(document.querySelector('.research-sidebar a[href="/app/trade"]')).not.toHaveAttribute('data-locked');
  expect(document.querySelector('.research-sidebar a[href="/app/portfolio"]')).not.toHaveAttribute('data-locked');
- for(const removed of ['/app/investigation','/app/personal-radar','/app/theses','/app/briefing','/app/opportunities','/app/trade','/app/alerts','/app/analytics','/app/backtests','/app/agent'])expect(document.querySelector(`.research-sidebar a[href="${removed}"]`)).toBeNull();
+ for(const removed of ['/app/investigation','/app/personal-radar','/app/theses','/app/briefing','/app/alerts','/app/analytics','/app/backtests','/app/agent'])expect(document.querySelector(`.research-sidebar a[href="${removed}"]`)).toBeNull();
 });
 it.each(['/app/portfolio','/app/alerts','/app/settings','/app/admin'])('own-account/separately authorized page %s is not tier-blocked',path=>{state.path=path;expect(view()).toHaveBeenCalled();});
 it('unlocked research mounts normally without lock indicators',()=>{state.path='/app/tokens';state.allowed=true;expect(view()).toHaveBeenCalled();expect(document.querySelectorAll('[data-locked]')).toHaveLength(0);});

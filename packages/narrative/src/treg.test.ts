@@ -104,10 +104,28 @@ describe('Treg worker enablement', () => {
   const enabled = { TREG_NARRATIVE_ENABLED: 'true', TREG_TOKEN: 'test', TREG_NARRATIVE_TOPICS: JSON.stringify([{ name: 'Solana', query: 'solana' }]) };
   it('a token alone starts no jobs; explicit configuration has bounded defaults', () => {
     expect(readTregConfig({ TREG_TOKEN: 'test' })).toBeNull();
-    expect(readTregConfig(enabled)).toMatchObject({ platforms: ['x', 'reddit', 'tiktok'], maxPages: 1, maxCostUsd: .01, intervalMs: 1800000 });
+    expect(readTregConfig(enabled)).toMatchObject({ platforms: ['x', 'reddit', 'tiktok'], maxPages: 1, maxCostUsd: .01, intervalMs: 1800000, slowEveryCycles: 6 });
   });
-  it.each([{ TREG_TOKEN: '' }, { TREG_NARRATIVE_TOPICS: 'secret-invalid' }, { TREG_NARRATIVE_PLATFORMS: 'x,x' }, { TREG_NARRATIVE_MAX_PAGES: '100' }, { TREG_MAX_COST_USD: 'NaN' }, { TREG_NARRATIVE_INTERVAL_MS: '1' }])('refuses invalid enabled configuration: %j', change => {
+  it.each([{ TREG_TOKEN: '' }, { TREG_NARRATIVE_TOPICS: 'secret-invalid' }, { TREG_NARRATIVE_PLATFORMS: 'x,x' }, { TREG_NARRATIVE_MAX_PAGES: '100' }, { TREG_MAX_COST_USD: 'NaN' }, { TREG_NARRATIVE_INTERVAL_MS: '1' }, { TREG_NARRATIVE_SLOW_MULTIPLIER: '0' }, { TREG_NARRATIVE_SLOW_MULTIPLIER: '25' }, { TREG_NARRATIVE_TOPICS: JSON.stringify([{ name: 'Solana', query: 'solana', cadence: 'hourly' }]) }])('refuses invalid enabled configuration: %j', change => {
     expect(() => readTregConfig({ ...enabled, ...change })).toThrow(/TREG/);
+  });
+  it('polls slow topics only on due cycles while keeping fast topics on every cycle', async () => {
+    const intervalMs = 1_800_000;
+    const topics = [
+      { name: 'Viral memes', query: 'solana meme' },
+      { name: 'Solana DeFi', query: 'solana defi', cadence: 'slow' as const },
+    ];
+    const onCycle = async (cycle: number) => {
+      const provider = new TregNarrativeProvider({
+        platform: 'x', topics, call: vi.fn(),
+        now: new Date(cycle * intervalMs), intervalMs, slowEveryCycles: 6,
+      });
+      return (await provider.getTrendingTopics()).map(t => t.externalId);
+    };
+    expect(await onCycle(12)).toEqual(['viral-memes', 'solana-defi']);
+    expect(await onCycle(13)).toEqual(['viral-memes']);
+    expect(await onCycle(17)).toEqual(['viral-memes']);
+    expect(await onCycle(18)).toEqual(['viral-memes', 'solana-defi']);
   });
 });
 
