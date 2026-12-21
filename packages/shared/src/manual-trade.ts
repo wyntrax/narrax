@@ -18,7 +18,16 @@ export const TradeReview=z.object({
  holders:z.object({at:z.string().datetime(),count:z.number(),top10Pct:z.number(),fresh:z.boolean()}).nullable(),
  risk:z.object({at:z.string().datetime(),flags:z.array(z.string()),fresh:z.boolean()}).nullable(),
  narratives:z.object({access:z.boolean(),items:z.array(z.object({slug:z.string(),name:z.string(),relation:z.string(),confidence:z.number()}))}),
- smartMoney:z.object({access:z.boolean(),items:z.array(z.object({id:z.string(),at:z.string().datetime(),side:z.enum(['BUY','SELL']),wallets:z.number(),entities:z.number(),netSol:z.number(),fresh:z.boolean()}))}),
+ smartMoney:z.object({
+  access:z.boolean(),
+  items:z.array(z.object({id:z.string(),at:z.string().datetime(),side:z.enum(['BUY','SELL']),wallets:z.number(),entities:z.number(),netSol:z.number(),fresh:z.boolean()})),
+  trackedActivity:z.object({
+   walletCount:z.number().int().nonnegative(),
+   qualifiedCount:z.number().int().nonnegative(),
+   netFlowSol:z.number().finite(),
+   wallets:z.array(z.object({address:z.string(),label:z.string().nullable(),score:z.number().nullable(),netSol:z.number().finite(),lastTradeAt:z.string().datetime(),qualified:z.boolean(),pnlSol:z.number().nullable()})),
+  }).nullish(),
+ }),
 });
 export const TradeResearchRefresh=z.object({queued:z.boolean(),fresh:z.boolean()});
 export type TradeReviewData=z.infer<typeof TradeReview>;

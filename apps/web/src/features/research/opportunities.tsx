@@ -116,7 +116,12 @@ function RecordedOpportunities(){
        <p className="idea-narrative-line">
         {o.narrative?<><Link href={`/app/narratives/${encodeURIComponent(o.narrative.slug)}`}>{o.narrative.name}</Link><span className="rp-pill rp-pill-muted">{t(`stages.${o.narrative.stage}`)}</span></>:<span>{t('noLinkedNarrative')}</span>}
        </p>
-       {sm&&<span className="rp-pill rp-pill-accent idea-sm-pill"><Users size={12} aria-hidden="true"/>{sm.walletCount} · +{f.number(sm.netFlowSol,1)} SOL</span>}
+       {sm&&<span
+        className={`rp-pill ${(sm.qualifiedCount??0)>0?'rp-pill-pos':'rp-pill-muted'} idea-sm-pill`}
+        title={isId
+         ?`Wallet terpantau (24j): ${sm.walletCount}${sm.qualifiedCount!=null?` · ${sm.qualifiedCount} terkualifikasi`:''}`
+         :`Tracked wallets (24h): ${sm.walletCount}${sm.qualifiedCount!=null?` · ${sm.qualifiedCount} qualified`:''}`}
+       ><Users size={12} aria-hidden="true"/>{sm.walletCount} · +{f.number(sm.netFlowSol,1)} SOL</span>}
       </div>
 
       <div className="idea-quick-stats">
@@ -128,12 +133,14 @@ function RecordedOpportunities(){
       <div id={drawerId} className="idea-card-drawer" aria-hidden={!expanded||undefined}>
        <div className="idea-card-drawer-inner">
         {sm&&sm.wallets.length>0&&<div className="idea-sm-list">
-         <span className="idea-drawer-label"><Users size={12} aria-hidden="true"/>{t('smartMoney')} ({sm.walletCount})</span>
+         <span className="idea-drawer-label"><Users size={12} aria-hidden="true"/>{isId?'Wallet terpantau (24j)':'Tracked wallets (24h)'} ({sm.walletCount}{sm.qualifiedCount!=null?` · ${sm.qualifiedCount} ${isId?'terkualifikasi':'qualified'}`:''})</span>
          <ul>
           {sm.wallets.map(w=><li key={w.address}>
-           <Link href={`/app/wallets/${encodeURIComponent(w.address)}`}>{w.label||shortAddr(w.address)}</Link>
+           <Link href={`/app/smart-money/${encodeURIComponent(w.address)}`}>{w.label||shortAddr(w.address)}</Link>
            <span className="idea-sm-meta">
+            {w.qualified!==undefined&&<span className={`rp-pill ${w.qualified?'rp-pill-pos':'rp-pill-muted'}`}>{w.qualified?(isId?'Terkualifikasi':'Qualified'):(isId?'Belum kualifikasi':'Unqualified')}</span>}
             {w.score!=null&&<span className="rp-pill rp-pill-muted">{f.number(w.score,0)}</span>}
+            {w.pnlSol!=null&&<span className="rp-pill rp-pill-muted">{isId?'30h':'30d'} {w.pnlSol>0?'+':''}{f.number(w.pnlSol,1)} SOL</span>}
             <strong className="rp-num">+{f.number(w.netSol,2)} SOL</strong>
            </span>
           </li>)}
